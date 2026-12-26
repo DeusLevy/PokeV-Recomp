@@ -96,7 +96,7 @@ void sv_tower_talk_read(uint64_t addr, const char *path, uint64_t off, uint64_t 
 // Area Zero's second legendary (runtime/hle/sv_opposite_legendary.c, sv_opposite_save.c): what fs.c tells them, kept for
 // test_save_opposite_hooks.c
 typedef struct { int n; char path[1300]; uint64_t addr, off, size; } Told;
-static Told scene_told, read_told, written_told;
+static Told scene_told, read_told, written_told, starters_told;
 static const char *opposite_layer;
 static void tell_test(Told *t, const char *path, uint64_t addr, uint64_t off, uint64_t size) {
     t->n++, t->addr = addr, t->off = off, t->size = size;
@@ -105,6 +105,8 @@ static void tell_test(Told *t, const char *path, uint64_t addr, uint64_t off, ui
 const char *sv_opposite_layer(void) { return opposite_layer; }
 void sv_opposite_scene_read(uint64_t addr, const char *path, uint64_t off, uint64_t size) { tell_test(&scene_told, path, addr, off, size); }
 void sv_opposite_save_read(const char *path, uint64_t addr, uint64_t size) { tell_test(&read_told, path, addr, 0, size); }
+// (the starters' raids, sv_starter_raids.c, change what the game has read: after the one above has seen it)
+void sv_starter_raids_save_read(const char *path, uint8_t *p, uint64_t size) { tell_test(&starters_told, path, (uintptr_t)p, (uint64_t)read_told.n, size); }
 static int first_byte(const char *p);
 void sv_opposite_save_written(const char *dir) {  // (size: the first byte of the save on the disk by then)
     char p[1300];
