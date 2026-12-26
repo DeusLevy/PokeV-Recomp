@@ -421,7 +421,15 @@ int main(int argc, char **argv) {
     const char *prep_dlcs[MAX_PREP_DLCS] = {0};
     int prep_dlc_count = 0;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--play")) skip_launcher = true;
+        if (!strcmp(argv[i], "--play")) {  // (--play [scarlet|violet]: that game, whatever larecomp.ini says - issue #217)
+            skip_launcher = true;
+            const char *next = i + 1 < argc ? argv[i + 1] : "-";
+            // (a game folder may follow instead, as before; a word that is neither is a misspelt game, refused below)
+            if (game_identity_slot_arg(next) ||
+                (next[0] != '-' && strcmp(next, "extracted") && !strpbrk(next, "/\\") && !realpath(next, arg_root)))
+                cli_game_slot = argv[++i];
+        }
+        else if (!strncmp(argv[i], "--play=", 7)) skip_launcher = true, cli_game_slot = argv[i] + 7;
         else if (!strcmp(argv[i], "--prepare")) prepare = true;
         else if (take_flag_value(argc, argv, &i, "--game", &v))
             prep_game = resolve_cli_path(v, prep_game_buf, sizeof prep_game_buf);
@@ -453,6 +461,7 @@ int main(int argc, char **argv) {
         else if (take_flag_value(argc, argv, &i, "--title-keys", &v))
             prep_tkeys = resolve_cli_path(v, prep_tkeys_buf, sizeof prep_tkeys_buf);
         else if (take_flag_value(argc, argv, &i, "--game-slot", &cli_game_slot)) {}
+        else if (!strcmp(argv[i], "--game-slot")) cli_game_slot = "";  // (nothing after it)
         else if (take_flag_value(argc, argv, &i, "--data", &v)) {
 #ifdef _WIN32
             _putenv_s("LARECOMP_DATA_ROOT", v);
@@ -462,6 +471,19 @@ int main(int argc, char **argv) {
         }
         else if (argv[i][0] != '-' && !realpath(argv[i], arg_root)) { root = argv[i]; explicit_root = true; }  // (relative to where we started)
         else if (argv[i][0] != '-') { root = arg_root; explicit_root = true; }
+    }
+    if (cli_game_slot) {  // (a misspelt game used to start the settings' one without a word)
+        const char *slot = game_identity_slot_arg(cli_game_slot);
+        if (!slot) {
+            char msg[256];
+            snprintf(msg, sizeof msg, "Unknown game \"%.64s\" on the command line: use scarlet or violet, "
+                     "as in --play scarlet.", cli_game_slot);
+            fprintf(stderr, "%s\n", msg);
+            if (!prepare && !no_launcher)  // (a shortcut has no console to read it in; scripts have no one to click OK)
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "PokeV-Recomp", msg, NULL);
+            return 1;
+        }
+        cli_game_slot = slot;
     }
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
     static char resolved_root[1024];
