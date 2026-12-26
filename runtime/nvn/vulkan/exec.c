@@ -2576,6 +2576,17 @@ static void late_discard_apply(ShaderInfo *si, uint64_t code, size_t size) {  //
     if (!logged) LOG("[shader] local lights: %s (issue #191)\n", o ? "the discard at the end, for RADV" : "not of the expected form, left as they are");
     logged = true;
 }
+#include "sky_moon.h"
+static void sky_moon_apply(ShaderInfo *si, uint64_t code, size_t size) {  // (translate_lock held)
+    static int on = -1;
+    if (on < 0) { const char *e = ENV("LARECOMP_SKY_MOON"); on = e ? atoi(e) != 0 : 1; }
+    if (!on || !si || !si->msl || !sky_moon_is_vs((const uint8_t *)(uintptr_t)code, size)) return;
+    char *o = sky_moon_aspect(si->msl);
+    if (o) si->msl = o;  // (the translation's text stays allocated: a cached ShaderInfo may share it)
+    static bool logged;
+    if (!logged) LOG("[shader] the Moon: %s\n", o ? "its width from the projection" : "not of the expected form, left as it is");
+    logged = true;
+}
 // Translates both stages (false: failed, logged). Holds the translator for the whole program.
 static bool translate_program_now(Prog *p) {
     uint64_t wl, wn;
@@ -2593,6 +2604,7 @@ static bool translate_program_now(Prog *p) {
     if (p->code[1]) glsl_override(p->fi, p->code[1], "frag");
     if (p->code[1]) far_blur_find(p->fi);
     if (p->code[1]) late_discard_apply(p->fi, p->code[1], p->cmax[1]);
+    sky_moon_apply(p->vi, p->code[0], p->cmax[0]);
     if (ENV("LARECOMP_DUMP_GLSL")) {  // (debug) build/glsl/<code address>.{vert,frag}[.asm]: source and disassembly
         mkdir("build/glsl", 0755);
         for (int sg = 0; sg < 2; sg++) {
