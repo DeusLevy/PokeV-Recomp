@@ -2565,6 +2565,17 @@ static void glsl_override(ShaderInfo *si, uint64_t addr, const char *ext) {
 
 static void gmem_window_get(uint64_t *lo, uint64_t *len);  // (the guest-heap import window, below)
 static void far_blur_find(ShaderInfo *si);  // (the distance blur's pass, below)
+#include "late_discard.h"
+static void late_discard_apply(ShaderInfo *si, uint64_t code, size_t size) {  // (translate_lock held)
+    static int on = -1;
+    if (on < 0) { const char *e = ENV("LARECOMP_LATE_DISCARD"); on = e ? atoi(e) != 0 : strstr(g_vk.props.deviceName, "RADV") != NULL; }
+    if (!on || !si || !si->msl || !late_discard_is_light((const uint8_t *)(uintptr_t)code, size)) return;
+    char *o = late_discard(si->msl);
+    if (o) si->msl = o;  // (the translation's text stays allocated: a cached ShaderInfo may share it)
+    static bool logged;
+    if (!logged) LOG("[shader] local lights: %s (issue #191)\n", o ? "the discard at the end, for RADV" : "not of the expected form, left as they are");
+    logged = true;
+}
 // Translates both stages (false: failed, logged). Holds the translator for the whole program.
 static bool translate_program_now(Prog *p) {
     uint64_t wl, wn;
@@ -2581,6 +2592,7 @@ static bool translate_program_now(Prog *p) {
     glsl_override(p->vi, p->code[0], "vert");
     if (p->code[1]) glsl_override(p->fi, p->code[1], "frag");
     if (p->code[1]) far_blur_find(p->fi);
+    if (p->code[1]) late_discard_apply(p->fi, p->code[1], p->cmax[1]);
     if (ENV("LARECOMP_DUMP_GLSL")) {  // (debug) build/glsl/<code address>.{vert,frag}[.asm]: source and disassembly
         mkdir("build/glsl", 0755);
         for (int sg = 0; sg < 2; sg++) {
