@@ -120,7 +120,7 @@ aqui. Um `.nup` que já tem a DLC não precisa de mais nada.
 
 **4. Clique em Jogar.** Pressione **F1** a qualquer momento para abrir as configurações.
 
-**Direto no jogo.** Para pular a tela inicial, em um atalho ou em outro launcher, abra com `--play scarlet` ou
+**Direto no jogo (a partir da v0.28.1).** Para pular a tela inicial, em um atalho ou em outro launcher, abra com `--play scarlet` ou
 `--play violet` (Windows: `PokeV-Recomp.exe --play scarlet`). Só com `--play`, abre o último jogo escolhido na tela inicial.
 
 ### Vai rodar no meu PC?
