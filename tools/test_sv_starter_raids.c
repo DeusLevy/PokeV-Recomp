@@ -86,7 +86,7 @@ static void the_event(void) {
     for (uint32_t i = 0; i < n; i++) {
         uint32_t r = sub(to(e + 4 * i), 0), group = (uint32_t)num(r, 2, 1), star = (uint32_t)num(r, 3, 4);
         assert(group >= 1 && group <= 3 && star >= 1 && star <= 5 && !seen[group - 1][star - 1]++);
-        assert(!num(r, 0, 2) && num(r, 1, 4) == 2026122611u + i && num(r, 4, 1) && num(r, 5, 8) && num(r, 6, 8) && num(r, 7, 1) == 1);
+        assert(!num(r, 0, 2) && num(r, 1, 4) == 2026122651u + i && num(r, 4, 1) && num(r, 5, 8) && num(r, 6, 8) && num(r, 7, 1) == 1);
         uint32_t mon = sub(r, 9), size = sub(r, 10), boss = sub(r, 11), time = sub(r, 12);
         assert((int)num(mon, 0, 2) == SPECIES[group - 1] && (int)num(mon, 4, 4) == LEVEL[star - 1] && num(r, 8, 1) == num(mon, 4, 4));
         for (uint32_t k = 7; k <= 10; k++) assert(!num(sub(mon, k), 0, 2));
@@ -97,19 +97,19 @@ static void the_event(void) {
     }
     e = entries(GROUPS, &n), assert(n == 1);
     uint32_t g = to(e), c = sub(g, 1);
-    assert(num(g, 0, 4) == 2026122610u);
-    for (uint32_t i = 0; i < 10; i++) assert(field(c, i, 1) && num(c, i, 1) == (i < 3));
+    assert(num(g, 0, 4) == 2026122650u);
+    for (uint32_t i = 0; i < 10; i++) assert(field(c, i, 1) && num(c, i, 1) == (i < 3 ? 3 : 0));
     entries(REWARDS, &n), assert(!n), entries(LOTTERY, &n), assert(!n);
-    assert(rd32(got[ID]) == 2026122610u && !memcmp(got[OTHER], data[OTHER], LEN[OTHER]) && !memcmp(got[CRYSTALS], data[CRYSTALS], 16));
+    assert(rd32(got[ID]) == 2026122650u && !memcmp(got[OTHER], data[OTHER], LEN[OTHER]) && !memcmp(got[CRYSTALS], data[CRYSTALS], 16));
 }
 
 int main(void) {
     // off, never on: nothing is touched, with an event or without
     for (int e = 0; e < 2; e++) folder(), fresh(e), reads(false), assert(same() && !there("a/backups") && !there("a/save_0/raid_event_before.bin"));
 
-    // a save that never had an event: the first three crystals that are there and ordinary, at once; the rest as it was
+    // a save that never had an event: the first nine crystals that are there and ordinary, at once; the rest as it was
     folder(), fresh(false), reads(true), the_event();
-    assert(kinds(2) == 3 && crystal(got[CRYSTALS], 1)[6] == 2 && crystal(got[CRYSTALS], 2)[6] == 1 && crystal(got[CRYSTALS], 3)[6] == 2 && crystal(got[CRYSTALS], 4)[6] == 2);
+    assert(kinds(2) == 9 && crystal(got[CRYSTALS], 1)[6] == 2 && crystal(got[CRYSTALS], 2)[6] == 1 && crystal(got[CRYSTALS], 3)[6] == 2 && crystal(got[CRYSTALS], 10)[6] == 2 && !crystal(got[CRYSTALS], 11)[6]);
     for (int i = 0; i < 100; i++) assert(!memcmp(crystal(got[CRYSTALS], i), crystal(data[CRYSTALS], i), 24));
     assert(there("a/backups/main_before_starter_raids.bak") && !there("a/save_0/raid_event_before.bin"));
     // saved, and read again: it stays as the game has it (a crystal taken isn't back)
@@ -122,8 +122,16 @@ int main(void) {
 
     // somebody else's event: kept, and back, byte for byte
     static uint8_t theirs[ID + 1][60000];
-    folder(), fresh(true), memcpy(theirs, data, sizeof theirs), reads(true), the_event(), assert(kinds(2) == 3 && !kinds(3) && strstr(logged, "kept"));
+    folder(), fresh(true), memcpy(theirs, data, sizeof theirs), reads(true), the_event(), assert(kinds(2) == 9 && !kinds(3) && strstr(logged, "kept"));
     again(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2) && strstr(logged, "back"));
+    // an older version's event of ours: the new one takes its place at once, and the save's own is still the one kept
+    folder(), fresh(true), reads(true), again(), *(uint32_t *)(void *)data[ID] = 2026122610, data[ENEMIES][100] ^= 1;
+    for (int i = 0, n = 0; i < 100; i++) if (crystal(data[CRYSTALS], i)[6] == 2 && n++ >= 3) crystal(data[CRYSTALS], i)[6] = 0;
+    make_save(), reads(true), the_event(), assert(kinds(2) == 9 && strstr(logged, "older"));
+    again(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2));
+    // (turned off with it still there: the same)
+    folder(), fresh(true), reads(true), again(), *(uint32_t *)(void *)data[ID] = 2026122610, make_save(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2));
+    folder(), fresh(true), reads(true), again(), reads(false);
     // the backup is the file before the first time, and stays that one
     struct stat a, b;
     assert(!stat("a/backups/main_before_starter_raids.bak", &a) && (size_t)a.st_size == len);

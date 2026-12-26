@@ -1,6 +1,7 @@
 // Pokémon Scarlet / Violet: Paldea's three starters in Tera Raids (LARECOMP_SV_STARTER_RAIDS=1, or the start screen's
 // Enhancements page). Nothing else in the game gives them but the one chosen on the first day: they are in none of its wild
-// tables and in none of its raids. Each day one crystal of each of the three is among Paldea's, with the glow of an event.
+// tables and in none of its raids. Each day three crystals of each of the three (EACH) are among Paldea's 69, with the glow
+// of an event: with one of each, a player looked into ten crystals and met none.
 //
 // The game has event raids of its own, and keeps the event it was last sent IN THE SAVE: a table of Pokémon, a table of
 // how many crystals each group of them gets, two of rewards, and the event's number. It draws from them at each change of
@@ -23,7 +24,9 @@
 
 #define KEPT "raid_event_before.bin"
 #define KEPT_HEAD "raid event 1\n"
-#define EVENT_ID 2026122610u  // ours: no other's (they are dates and a number too). One to change with the tables below
+#define EVENT_ID 2026122650u  // ours: no other's (they are dates and a number too). One to change with the tables below
+// (and the one before goes here: a save with it gets the new tables, and what KEPT holds stays the save's own event)
+static bool ours(uint32_t id) { return id == EVENT_ID || id == 2026122610u; }  // (2026122610: a test build's, one crystal each)
 int fs_replace_file(const char *from, const char *to);  // runtime/services/fs.c
 
 // The save's blocks of the event, all of a fixed size (the game stops at another), all zeros where there never was one
@@ -75,7 +78,7 @@ static const struct { uint8_t level, best_ivs, hidden; uint16_t hp; uint8_t shie
     {45, 3, 1, 1200, 40, 6567695200088031575ull, 6567695200088031575ull},
     {75, 4, 1, 2000, 30, 11960183969377646130ull, 11960183969377646130ull}};
 static const uint16_t STARTERS[3] = {906, 909, 912};  // Sprigatito, Fuecoco, Quaxly: a group each
-enum { NSTARS = 5, NSTARTERS = 3, ANY_TERA = 1, IVS_BEST = 1 };
+enum { NSTARS = 5, NSTARTERS = 3, EACH = 3, ANY_TERA = 1, IVS_BEST = 1 };
 
 static void make_enemies(Out *o) {
     static const uint8_t ENTRY[] = {4};
@@ -121,7 +124,7 @@ static void make_groups(Out *o) {  // how many crystals a day each of the 10 gro
     static const uint8_t ENTRY[] = {4, 8}, COUNTS[] = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13};
     uint32_t entries = list(o, 1), e = table(o, ENTRY, 2, 12, 4), c = table(o, COUNTS, 10, 16, 4);
     point(o, entries, e), w32(o->p + e + 4, EVENT_ID), point(o, e + 8, c);
-    for (int i = 0; i < NSTARTERS; i++) o->p[c + 4 + (uint32_t)i] = 1;
+    for (int i = 0; i < NSTARTERS; i++) o->p[c + 4 + (uint32_t)i] = EACH;
 }
 static bool make(int which, uint8_t *p) {  // p: zeros, BLOCKS[which].len of them
     Out o = {p, 0, BLOCKS[which].len};
@@ -209,14 +212,15 @@ void sv_starter_raids_save_read(const char *path, uint8_t *p, uint64_t size) {
     }
     uint8_t id[4];
     block_xor(&b[ID], id, b[ID].p + b[ID].head);
-    if (on == (rd32(id) == EVENT_ID)) goto done;  // (already there, or never was)
+    bool older = ours(rd32(id)) && rd32(id) != EVENT_ID;
+    if (on ? rd32(id) == EVENT_ID : !ours(rd32(id))) goto done;  // (already there, or never was)
     snprintf(kept, sizeof kept, "%.*s/" KEPT, (int)dir, path);
     if (on) {
         bool any = false;
         for (int i = 0; i < EVENT_BLOCKS; at += b[i++].len) block_xor(&b[i], at, b[i].p + b[i].head);
         for (uint32_t i = 0; i < EVENT_BYTES && !any; i++) any = event[i];
         w32(event + EVENT_BYTES, check(event, EVENT_BYTES));
-        if (any && !write_new(kept, KEPT_HEAD, sizeof KEPT_HEAD - 1, event, EVENT_BYTES + 4)) {
+        if (any && !older && !write_new(kept, KEPT_HEAD, sizeof KEPT_HEAD - 1, event, EVENT_BYTES + 4)) {
             LOG("[starters] the save's own raid event can't be kept in %s: the save is left as it is\n", kept);
             goto done;
         }
@@ -230,13 +234,13 @@ void sv_starter_raids_save_read(const char *path, uint8_t *p, uint64_t size) {
         }
         memset(at = event, 0, EVENT_BYTES);
         for (int i = 0; i < EVENT_BLOCKS; at += BLOCKS[i++].len) if (!make(i, at)) goto done;
-        LOG("[starters] Paldea's starters are in its Tera Raids%s\n", any ? " (the save's own event is kept)" : "");
+        LOG("[starters] Paldea's starters are in its Tera Raids%s\n", older ? " (instead of an older version's)" : any ? " (the save's own event is kept)" : "");
     } else {
         bool back = kept_read(kept, event);
         if (!back) memset(event, 0, EVENT_BYTES);
         LOG("[starters] off: the starters' raids leave the save%s\n", back ? ", the event it had is back" : "");
     }
-    if (change(&s, event, on ? NSTARTERS : 0)) {
+    if (change(&s, event, on ? NSTARTERS * EACH : 0)) {
         pad(s.p, s.n), save_hash(s.p, s.n, s.p + s.n);
         memcpy(p, s.p, size);
     }

@@ -51,8 +51,8 @@ const std::vector<EnhancementDescriptor> &built_in_enhancements() {
                    "Em Zapapico, as duas pessoas estão lá: uma troca pela Auspicious Armor e a outra pela Malicious Armor. Charcadet pode evoluir para Armarouge e Ceruledge no mesmo jogo."),
              EnhancementCategory::Evolution, true),
         make("starter-raids", UI_TR("Paldea's starters in Tera Raids", "Iniciais de Paldea em Tera Raids"),
-             UI_TR("Sprigatito, Fuecoco and Quaxly can be caught in Tera Raids, also without internet: each day, one glowing crystal of each in Paldea. If your save has another raid event, it comes back when you turn this off.",
-                   "Sprigatito, Fuecoco e Quaxly podem ser capturados em Tera Raids, também sem internet: a cada dia, um cristal brilhante de cada um em Paldea. Se o seu save tiver outro evento de raids, ele volta quando você desligar esta opção."),
+             UI_TR("Sprigatito, Fuecoco and Quaxly can be caught in Tera Raids, also without internet: each day, three glowing crystals of each in Paldea. If your save has another raid event, it comes back when you turn this off.",
+                   "Sprigatito, Fuecoco e Quaxly podem ser capturados em Tera Raids, também sem internet: a cada dia, três cristais brilhantes de cada um em Paldea. Se o seu save tiver outro evento de raids, ele volta quando você desligar esta opção."),
              EnhancementCategory::Encounters, true),
         // (not in Complete Edition while it is a prototype: nobody has tried it in the game on Windows or macOS)
         make(kOppositeLegendaryId, UI_TR("The other version's legendary", "O lendário da outra versão"),
