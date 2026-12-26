@@ -68,6 +68,14 @@ int main(int argc, char **argv) {
     rt_enhancements_clear();
     for (const char *e : ALL) assert(!rt_enhancement_on(e));
 
+    // the one-time question: everyone once, but for who has picked their own
+    for (auto kind : {GameplayProfileKind::Vanilla, GameplayProfileKind::CompleteEdition, GameplayProfileKind::Custom}) {
+        cfg.active_profile = kind, cfg.custom_enabled_ids.clear();
+        assert(profile_question_due(false, cfg) && !profile_question_due(true, cfg));
+        cfg.custom_enabled_ids = {"armor-exchange"};
+        assert(profile_question_due(false, cfg) == (kind != GameplayProfileKind::Custom) && !profile_question_due(true, cfg));
+    }
+
     EnhancementRegistry reg;
     for (const auto &d : built_in_enhancements()) {
         assert(reg.register_enhancement(d));  // (its id is a good one, and no other's)

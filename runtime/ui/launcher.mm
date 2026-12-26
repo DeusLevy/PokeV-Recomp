@@ -2561,6 +2561,7 @@ static void draw_art(ImDrawList *dl, ImVec2 o, ImVec2 ds) {
 // ---- first PLAY ever: the aspect ratio question, then how to open the in-game menu
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip / :aspect)
 static bool g_video_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:video - the recommended video settings question)
+static bool g_profile_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:profile - Vanilla or Complete Edition)
 static bool g_units_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:units - the Pokédex units question)
 static bool begin_question(const char *id, float s) {
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -2647,6 +2648,41 @@ static const char *res_label(int m) {
     if (!strcmp(n, "match")) snprintf(o, 24, "%s", TR("the window's", "a da janela"));
     else snprintf(o, 24, "%s", n);
     return o;
+}
+// ---- first PLAY since the Enhancements page does something (settings profile_asked; older settings files too): the original
+// game, or Complete Edition. Asked once; the page changes it afterwards, and a change there first is an answer too.
+static bool profile_prompt(float s, launcher::LauncherController &controller) {
+    bool done = false;
+    if (begin_question("##profile", s)) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(TR("How do you want to play Scarlet and Violet?", "Como você quer jogar Scarlet e Violet?"));
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", TR("Vanilla: the original game, unchanged.", "Vanilla: o jogo original, sem mudanças."));
+        ImGui::TextWrapped("%s", TR("Complete Edition: the other version's exclusive wild Pokémon and Paradox Pokémon appear too, and both of Charcadet's armors can be traded for.",
+                                    "Edição Completa: os Pokémon selvagens exclusivos e os Pokémon Paradoxo da outra versão também aparecem, e dá para trocar pelas duas armaduras do Charcadet."));
+        ImGui::Spacing();
+        ImGui::TextDisabled("%s", TR("It applies to both games. You can change this any time in Enhancements.",
+                                     "Vale para os dois jogos. Dá para mudar quando quiser em Aprimoramentos."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 14 * s));
+        float bw = 300 * s, gap = 20 * s;
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - 2 * bw - gap) * 0.5f);
+        int pick = -1;
+        ImGui::SetItemDefaultFocus();
+        if (ImGui::Button(TR("Vanilla", "Vanilla"), ImVec2(bw, 44 * s))) pick = 0;
+        ImGui::SameLine(0, gap);
+        if (ImGui::Button(TR("Complete Edition", "Edição Completa"), ImVec2(bw, 44 * s))) pick = 1;
+        if (pick >= 0) {
+            // (one that can't be saved is said by a toast, and asked again next time)
+            if (controller.select_gameplay_profile(pick ? launcher::GameplayProfileKind::CompleteEdition : launcher::GameplayProfileKind::Vanilla))
+                g_settings.profile_asked = true, settings_save();
+            log_err("[launcher] gameplay profile: %s (asked)\n", pick ? "Complete Edition" : "Vanilla");
+            ImGui::CloseCurrentPopup();
+            done = true;
+        }
+        ImGui::EndPopup();
+    }
+    return done;
 }
 static bool video_prompt(float s) {
     bool done = false;
@@ -4181,6 +4217,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         if (pg && !strncmp(pg + 1, "aspect", 6)) g_settings.aspect_asked = g_settings.menu_tip_seen = false, g_tip_test = true;
         if (pg && !strncmp(pg + 1, "video", 5)) g_settings.video_rec = VREC_ASK, g_video_test = true;
         if (pg && !strncmp(pg + 1, "units", 5)) g_units_test = true;
+        if (pg && !strncmp(pg + 1, "profile", 7)) g_profile_test = true;
     }
 
     const char *ap = getenv("LARECOMP_LAUNCHER_AUTOPLAY");
@@ -4819,6 +4856,17 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                 if (g_settings.video_rec == VREC_ASK && g_video_rec.known && settings_video_matches_recommended())
                     g_settings.video_rec = VREC_DONE, settings_save();
                 bool offer_video = g_settings.video_rec == VREC_ASK && g_video_rec.known;
+                {   // (chosen on the page before the first PLAY: answered)
+                    static const launcher::GameplayProfileConfig before = controller.state().gameplay_profile;
+                    const auto &now = controller.state().gameplay_profile;
+                    if (!g_settings.profile_asked && (now.active_profile != before.active_profile || now.custom_enabled_ids != before.custom_enabled_ids))
+                        g_settings.profile_asked = true, settings_save();
+                }
+                if (shell_ready_to_launch && !launch_blocked &&
+                    launcher::profile_question_due(g_settings.profile_asked, controller.state().gameplay_profile))
+                    ImGui::OpenPopup("##profile"), shell_ready_to_launch = false;
+                if (g_profile_test) ImGui::OpenPopup("##profile"), g_profile_test = false;
+                if (profile_prompt(s, controller)) shell_ready_to_launch = true;  // (then the others' turn)
                 if (shell_ready_to_launch && !launch_blocked) {
                     if (offer_video) ImGui::OpenPopup("##videorec");
                     else if (!g_settings.aspect_asked) ImGui::OpenPopup("##aspect");

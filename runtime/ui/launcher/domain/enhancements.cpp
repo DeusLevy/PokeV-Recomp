@@ -68,6 +68,10 @@ std::vector<const char *> enhancement_switches(const GameplayProfileConfig &cfg,
     return out;
 }
 
+bool profile_question_due(bool asked, const GameplayProfileConfig &cfg) {
+    return !asked && !(cfg.active_profile == GameplayProfileKind::Custom && !cfg.custom_enabled_ids.empty());
+}
+
 }  // namespace launcher
 
 // (read again at each boot: the start screen may have changed it. No file, or a damaged one: none, the original game)

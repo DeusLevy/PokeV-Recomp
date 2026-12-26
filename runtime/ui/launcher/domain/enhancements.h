@@ -17,4 +17,8 @@ const std::vector<EnhancementDescriptor> &built_in_enhancements();
 // The runtime's switches (runtime/hle/enhancements.h) this profile turns on for this game
 std::vector<const char *> enhancement_switches(const GameplayProfileConfig &cfg, GameSlot slot);
 
+// Is the start screen to ask, once, "original or Complete Edition?" Not someone who has picked enhancements themselves.
+// (Complete Edition kept from when it had none is asked: it does something now)
+bool profile_question_due(bool asked, const GameplayProfileConfig &cfg);
+
 }  // namespace launcher

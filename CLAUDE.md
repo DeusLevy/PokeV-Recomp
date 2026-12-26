@@ -48,7 +48,8 @@ Machine-specific paths (game files, install folder) are in `CLAUDE.local.md` whe
   encounters, Paradox Pokémon, armor exchanges, the other version's legendary) and the runtime switch(es) each one is.
   The choice is a profile in `gameplay_profiles.ini`, read at each boot (`rt_enhancements_load`, also without the start
   screen); the runtime asks `rt_enhancement_on("LARECOMP_SV_...")` (`runtime/hle/enhancements.h`): the variable goes first
-  where it is set (exactly `1` on, else off). Default Vanilla: none. `tools/test_enhancements.py`.
+  where it is set (exactly `1` on, else off). Default Vanilla: none; the first Play asks once,
+  Vanilla or Complete Edition (`profile_asked` in the settings), but not who has picked their own. `tools/test_enhancements.py`.
 - `runtime/hle/sv_encounters.c` / `sv_encounters_list.c`: wild Pokémon that are the other version's alone, unlocked in
   the game's own encounter tables in memory (one byte a row, put back when off; `LARECOMP_SV_VERSION_EXCLUSIVES=1`,
   `LARECOMP_SV_PARADOX_PAST=1`, `LARECOMP_SV_PARADOX_FUTURE=1`, all off by default, on the Enhancements page). `[encounters]`
