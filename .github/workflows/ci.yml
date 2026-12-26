@@ -492,6 +492,7 @@ jobs:
           if [ -x "$RUNNER_TEMP/hd-venv/Scripts/python.exe" ]; then HDPY="$RUNNER_TEMP/hd-venv/Scripts/python.exe"; else HDPY="$RUNNER_TEMP/hd-venv/bin/python"; fi
           "$HDPY" -m pip install -q pillow==13.0.0 numpy==2.5.4
           REQUIRE_HD_PACK_PIL=1 "$HDPY" tools/test_hd_pack.py
+          "$HDPY" tools/test_sv_button_icons.py  # (the button icons: numpy too)
 
       # The generator's own packages (pinned as in the Makefile / tools/za scripts) in a venv of their own: the jump-table
       # test imports tools/gen.py, and it fails (never skips) without them.
