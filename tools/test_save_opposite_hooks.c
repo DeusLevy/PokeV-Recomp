@@ -9,7 +9,7 @@ static uint32_t reads(Service *f, uint64_t off, uint64_t size) {
     IpcReq q = {.cmd = 0, .data = (const uint8_t *)args, .nb = 1};
     q.b[0] = (IpcBuf){(uintptr_t)bytes, size};
     IpcResp r = {0};
-    memset(&read_told, 0, sizeof read_told), read_told.size = 99;
+    memset(&read_told, 0, sizeof read_told), read_told.size = 99, memset(&starters_told, 0, sizeof starters_told);
     file(f, &q, &r);
     return r.result;
 }
@@ -44,15 +44,17 @@ int main(int argc, char **argv) {
         for (uint64_t size = 4000; size <= 5000; size += 1000) {
             assert(!reads(f, 0, size) && bytes[3999] == 7);
             assert(la ? !read_told.n : read_told.n == 1 && read_told.size == 4000 && read_told.addr == (uintptr_t)bytes && !strcmp(read_told.path, path));
+            // (sv_starter_raids.c: the same, and after it: off is how often the other was told by then)
+            assert(la ? !starters_told.n : starters_told.n == 1 && starters_told.size == 4000 && starters_told.addr == (uintptr_t)bytes && starters_told.off == 1 && !strcmp(starters_told.path, path));
         }
         // a part of it, from the start or further on: 0, nothing is known. Past the end: no read at all
-        for (uint64_t off = 0; off < 200; off += 100) assert(!reads(f, off, 100) && (la ? !read_told.n : read_told.n == 1 && !read_told.size));
-        reads(f, 4000, 100), assert(!read_told.n);
+        for (uint64_t off = 0; off < 200; off += 100) assert(!reads(f, off, 100) && (la ? !read_told.n : read_told.n == 1 && !read_told.size) && !starters_told.n);
+        reads(f, 4000, 100), assert(!read_told.n && !starters_told.n);
 #ifndef _WIN32  // (its C library ends the program over a bad descriptor)
         HostFile *h = f->state;
         int fd = h->fd;
         h->fd = -1, reads(f, 0, 4000), h->fd = fd;  // it failed
-        assert(la ? !read_told.n : read_told.n == 1 && !read_told.size);
+        assert((la ? !read_told.n : read_told.n == 1 && !read_told.size) && !starters_told.n);
 #endif
         close_file(f);
         // a commit: once, the folder, and the new save is there already
