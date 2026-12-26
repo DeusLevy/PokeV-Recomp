@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Area Zero's second legendary (runtime/hle/sv_opposite_legendary.c, a prototype): the scene it stands in, taken from the
 player's own data.trpfs to where the runtime lays it over the packs. Unchanged: the runtime changes the species as the game
-reads it. Never shipped. No start screen step makes it yet.
+reads it. Never shipped. The start screen makes it, by zaprompts --opposite-legendary (prompt_textures.py), once it is chosen.
 
 usage: python tools/za/sv_opposite_legendary.py --ooz <libooz.so> --romfs <extracted/romfs.bin> <scarlet|violet> <data folder>
 """
@@ -19,7 +19,11 @@ def fnv(data, h):
     return h
 
 
-def find(m, oodle, name):
+class Error(Exception):
+    pass
+
+
+def find(m, unpack, name):
     want, fb = fnv(name.encode(), 0xCBF29CE484222645), trinity.FB(m)  # (the packs' hash of names has a start of its own)
     root = fb.u64(8)
     n, packs = fb.vec(fb.table(root + fb.u32(root))[1])
@@ -32,8 +36,23 @@ def find(m, oodle, name):
             e = files + 4 * j
             f = fb.table(e + fb.u32(e))
             size, at = fb.vec(f[4])
-            return bytes(oodle.unpack(m[f[1]] if len(f) > 1 and f[1] else 0xFF, fb.u64(f[3]) or size, m[at:at + size]))
-    sys.exit(f'not in the packs: {name}')
+            return bytes(unpack(m[f[1]] if len(f) > 1 and f[1] else 0xFF, fb.u64(f[3]) or size, m[at:at + size]))
+    raise Error(f'not in the packs: {name}')
+
+
+def make(m, unpack, game, out):
+    """the packs (data.trpfs), (compression, size, raw) -> bytes, 'scarlet' or 'violet' -> out/romfs/..., out/.made"""
+    i = ('scarlet', 'violet').index(game)
+    data = find(m, unpack, SCENE % i)
+    if fnv(data, 0xCBF29CE484222325) != FNV[i]: raise Error("not version 4.0.0's scene")
+    path = os.path.join(out, 'romfs', SCENE % i)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    made = os.path.join(out, '.made')
+    if os.path.exists(made): os.remove(made)  # (stopped half-way, it isn't made: the runtime checks the file as well)
+    with open(path + '.part', 'wb') as f: f.write(data)
+    os.replace(path + '.part', path)
+    with open(made, 'w') as f: f.write('1')
+    return path
 
 
 def main():
@@ -43,17 +62,9 @@ def main():
     ap.add_argument('game', choices=('scarlet', 'violet'))
     ap.add_argument('data')
     args = ap.parse_args()
-    i = ('scarlet', 'violet').index(args.game)
-    data = find(trinity.open_trpfs(args.romfs), trinity.Oodle(args.ooz), SCENE % i)
-    if fnv(data, 0xCBF29CE484222325) != FNV[i]: sys.exit("not version 4.0.0's scene")
     out = os.path.join(args.data, 'cache', 'opposite_legendary', args.game)
-    path = os.path.join(out, 'romfs', SCENE % i)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    made = os.path.join(out, '.made')
-    if os.path.exists(made): os.remove(made)  # (stopped half-way, it isn't made: the runtime checks the file as well)
-    with open(path + '.part', 'wb') as f: f.write(data)
-    os.replace(path + '.part', path)
-    with open(made, 'w') as f: f.write('1')
+    try: path = make(trinity.open_trpfs(args.romfs), trinity.Oodle(args.ooz).unpack, args.game, out)
+    except Error as e: sys.exit(str(e))
     print('made', path)
 
 

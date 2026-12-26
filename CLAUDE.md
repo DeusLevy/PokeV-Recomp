@@ -44,16 +44,21 @@ Machine-specific paths (game files, install folder) are in `CLAUDE.local.md` whe
   (`LARECOMP_SV_EVENT_WAIT=<s>`, default 20, 0 off; `docs/CRASH-DIAGNOSTICS.md`).
 - `runtime/hle/sv_iv_judge.c`: the Boxes' Judge from the start of the game, with the IVs as numbers (F1 > Cheats, off by
   default; `LARECOMP_SV_IV_JUDGE=1/0`). The save's own flag for it is never changed.
+- `runtime/ui/launcher/domain/enhancements.cpp`: the gameplay enhancements of the start screen's Enhancements page (unified
+  encounters, Paradox Pokémon, armor exchanges, the other version's legendary) and the runtime switch(es) each one is.
+  The choice is a profile in `gameplay_profiles.ini`, read at each boot (`rt_enhancements_load`, also without the start
+  screen); the runtime asks `rt_enhancement_on("LARECOMP_SV_...")` (`runtime/hle/enhancements.h`): the variable goes first
+  where it is set (exactly `1` on, else off). Default Vanilla: none. `tools/test_enhancements.py`.
 - `runtime/hle/sv_encounters.c` / `sv_encounters_list.c`: wild Pokémon that are the other version's alone, unlocked in
   the game's own encounter tables in memory (one byte a row, put back when off; `LARECOMP_SV_VERSION_EXCLUSIVES=1`,
-  `LARECOMP_SV_PARADOX_PAST=1`, `LARECOMP_SV_PARADOX_FUTURE=1`, all off by default and no menu row yet). `[encounters]`
+  `LARECOMP_SV_PARADOX_PAST=1`, `LARECOMP_SV_PARADOX_FUTURE=1`, all off by default, on the Enhancements page). `[encounters]`
   log lines. A table or a row that isn't 4.0.0's (a mod's): refused, nothing written. `tools/test_sv_encounters.py`.
 - `runtime/hle/sv_cross_version.c`: the scripts' "is this Scarlet?" answered as the other game's for the functions listed
   there (ASKERS) and nobody else. `LARECOMP_SV_CROSS_VERSION_ARMOR=1` (off by default): both of Zapapico's armor
   exchanges in one game, by who is talked to. The other game's person is let in and placed on the free one of two spots
   (the map's, and one by the fountain); this game's own is never moved. The game saves where they stand, so the same save
   in the other game shows its own person by the fountain. `[crossver]` log lines. `tools/test_sv_cross_version.py`.
-- `runtime/hle/sv_opposite_legendary.c`: a prototype (`LARECOMP_SV_OPPOSITE_LEGENDARY=1`, off by default, no menu row):
+- `runtime/hle/sv_opposite_legendary.c`: a prototype (`LARECOMP_SV_OPPOSITE_LEGENDARY=1`, off by default, on the Enhancements page but not in Complete Edition):
   Area Zero's second legendary (event `sub_018`) once more as the other game's, after this game's own is caught (from
   the next start of the game: the scene is read once). Its scene file is a layer (`cache/opposite_legendary/`, made by
   `tools/za/sv_opposite_legendary.py` from the player's files), its species changed as the game reads it; the version

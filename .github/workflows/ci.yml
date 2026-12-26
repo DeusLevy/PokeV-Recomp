@@ -343,6 +343,7 @@ jobs:
             tools/test_edit_lock.py
             tools/test_launcher_foundation.py
             tools/test_launcher_m2.py
+            tools/test_enhancements.py
             tools/test_launcher_ui.py
             tools/test_launcher_dpi.py
             tools/test_launcher_dlc.py

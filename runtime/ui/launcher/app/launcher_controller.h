@@ -119,6 +119,7 @@ public:
     bool register_enhancement(EnhancementDescriptor desc);
     bool select_gameplay_profile(GameplayProfileKind kind);
     bool toggle_custom_enhancement(const std::string &id, bool enabled);
+    void set_opposite_scene(GameSlot slot, LauncherAppState::ScenePrep prep) { state_.opposite_scene[slot_index(slot)] = prep; }
 
     // Language
     void set_ui_language(int ui_lang);

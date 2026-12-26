@@ -43,6 +43,7 @@
 #include "launcher/app/launcher_controller.h"
 #include "launcher/domain/cheats_model.h"
 #include "launcher/domain/dlc_model.h"
+#include "launcher/domain/enhancements.h"
 #include "launcher/domain/mods_model.h"
 #include "launcher/domain/party_reader.h"
 #include "launcher/app/cheat_workflow.h"
@@ -71,6 +72,7 @@ extern "C" {
 #include "romfs_build.h"
 #include "settings.h"
 #include "../hle/sv_battle_tower.h"
+#include "../hle/sv_opposite_legendary.h"
 #include "input_bind.h"
 #include "xbox_attack_layout.h"
 #include "../nvn/hd_read.h"  // (hd_pack_check: the pack's texture hash)
@@ -3202,6 +3204,51 @@ static void battle_tower_kick(void) {
     log_err("[launcher] Battle Tower: %s\n", g_battle_tower_proc ? "being made" : "zaprompts didn't start");
 }
 
+// The other version's legendary (the Enhancements page; runtime/hle/sv_opposite_legendary.c): the scene it stands in, drawn
+// from the player's romfs.bin into cache/opposite_legendary/<game>/ by zaprompts --opposite-legendary (a second or two, in
+// the background; never shipped). Only while it is chosen, and again if the file is damaged. Once per game and run: one that
+// fails is said on the page. Called every frame.
+static launcher::LauncherAppState::ScenePrep opposite_scene_kick(int game, bool chosen) {
+    using Prep = launcher::LauncherAppState::ScenePrep;
+    static struct { PlatProc proc; Prep prep; std::string root; } g[launcher::kGameSlotCount];
+    auto &s = g[game];
+    std::string slot = active_slot_name(), dir = std::string(SV_OPPOSITE_DIR "/") + slot;
+    if (s.proc) {
+        int r = plat_proc_wait(s.proc, false);
+        if (r < 0) return s.prep;
+        s.proc = NULL;
+        s.prep = sv_opposite_scene_made(slot.c_str()) == SV_OPPOSITE_MADE ? Prep::Ready : Prep::Failed;
+        log_err("[launcher] the other version's legendary: %s (%d)\n", s.prep == Prep::Ready ? "made" : "NOT made, see its .log", r);
+    }
+    if (!chosen || s.root == g_root) return s.prep;
+    s.root = g_root;
+    s.prep = Prep::Ready;
+    if (sv_opposite_scene_made(slot.c_str()) == SV_OPPOSITE_MADE) return s.prep;
+    char tool[1100];
+    std::string romfs = file_exists(g_root + "/romfs.bin") ? g_root + "/romfs.bin" : g_root + "/romfs";
+    s.prep = Prep::Failed;
+    if (!rt_resource("zaprompts/zaprompts" PLAT_EXE_SUFFIX, "build/helper/zaprompts/zaprompts" PLAT_EXE_SUFFIX, tool, sizeof tool)) {
+        log_err("[launcher] the other version's legendary: no zaprompts here\n");
+        return s.prep;
+    }
+    mkdir("cache", 0755), mkdir(SV_OPPOSITE_DIR, 0755);
+    const char *argv[] = {tool, "--romfs", romfs.c_str(), "--opposite-legendary", dir.c_str(), slot.c_str(), NULL};
+    s.proc = plat_spawn(argv, (dir + ".log").c_str(), false);
+    if (s.proc) s.prep = Prep::Making;
+    log_err("[launcher] the other version's legendary: %s\n", s.proc ? "being made" : "zaprompts didn't start");
+    return s.prep;
+}
+
+static launcher::LauncherAppState::ScenePrep opposite_scene_step(launcher::LauncherController &controller) {
+    const int i = launcher::slot_index(controller.state().active_game);
+    bool chosen = false;
+    for (const auto &item : controller.state().resolved_profile[i].items)
+        if (item.effective && item.descriptor.id == launcher::kOppositeLegendaryId) chosen = true;
+    auto prep = opposite_scene_kick(i, chosen);
+    controller.set_opposite_scene(controller.state().active_game, prep);
+    return prep;
+}
+
 static uint64_t party_texture(const void *rgba, int w, int h) {
     return launcher::backend_ui_texture_create_rgba(rgba, w, h);
 }
@@ -3976,6 +4023,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
 #endif
     controller.initialize(LARECOMP_VERSION, rt_data_root(), backend_label,
                           initial_slot, settings_ui_language(), booted_once);
+    for (const auto &d : launcher::built_in_enhancements()) controller.register_enhancement(d);
 
     {
         launcher::CheatWorkflowDeps cdeps;
@@ -4054,8 +4102,8 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
     bool test_shot_ready = false;
     if (shot_at) {
         const char *spec = getenv("LARECOMP_LAUNCHER_SHOT"), *pg = strchr(spec, ':');
+        if (strstr(spec, ":en")) { g_settings.ui_lang = UI_LANG_EN; lang_update(); controller.set_ui_language(UI_LANG_EN); }  // (first: ":enhancements" has it)
         if (strstr(spec, ":pt")) { g_settings.ui_lang = UI_LANG_PT; lang_update(); controller.set_ui_language(UI_LANG_PT); }
-        if (strstr(spec, ":en")) { g_settings.ui_lang = UI_LANG_EN; lang_update(); controller.set_ui_language(UI_LANG_EN); }
         if (strstr(spec, ":es")) { g_settings.ui_lang = UI_LANG_ES; lang_update(); controller.set_ui_language(UI_LANG_ES); }
         if (strstr(spec, ":zh")) { g_settings.ui_lang = UI_LANG_ZH; lang_update(); controller.set_ui_language(UI_LANG_ZH); }
         if (strstr(spec, ":scarlet")) controller.switch_active_game(launcher::GameSlot::Scarlet);
@@ -4436,6 +4484,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                     raid_tables_kick();
                     zukan_units_kick();
                     battle_tower_kick();
+                    opposite_scene_step(controller);
                 }
 
                 launcher::views::AppShellCallbacks shell_cb;
@@ -6782,6 +6831,8 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
     // play: hand the window to the game - fullscreen now, if that is the setting (the start screen always opens in a
     // window: ui_window_init and menu_apply_window_requests leave it windowed while g_start_screen is set)
     g_plugin_prep.shutdown();
+    // (chosen a moment ago, then Play: the game reads the scene as it starts, so it has to be there. 15 s at most)
+    for (int n = 0; n < 150 && opposite_scene_step(controller) == launcher::LauncherAppState::ScenePrep::Making; n++) usleep(100000);
     controller.shutdown();
     g_files_size_cache.stop();
     g_files_size_cache_suspended = false;
