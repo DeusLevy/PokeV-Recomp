@@ -647,6 +647,20 @@ void render_home_view(LauncherController &ctrl, const ui_design::FontSet &fonts,
                 ImGui::PopStyleVar(2);
                 ImGui::PopStyleColor(2);
             } else {
+                if (const PartyIconsNote note = cb.party_icons_note ? cb.party_icons_note() : PartyIconsNote{}; note.text) {
+                    std::string msg = note.text;
+                    if (note.exit_code) msg += " (" + std::to_string(note.exit_code) + ")";
+                    if (fonts.caption) ImGui::PushFont(fonts.caption);
+                    ImGui::PushStyleColor(ImGuiCol_Text, note.failed ? t.status_warning : t.text_secondary);
+                    ImGui::TextWrapped("%s", msg.c_str());
+                    ImGui::PopStyleColor();
+                    if (fonts.caption) ImGui::PopFont();
+                    if (note.failed && cb.retry_party_icons &&
+                        ui::button("##home_party_icons_retry", UI_TR("Try again", "Tentar de novo"), ui::ButtonVariant::Secondary,
+                                   true, ui_design::Icon::Refresh, 0.0f, ui_design::sc(28.0f)))
+                        cb.retry_party_icons();
+                    ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_2)));
+                }
                 const float grid_w = ImGui::GetContentRegionAvail().x;
                 const int cols = (grid_w >= ui_design::sc(540.0f)) ? 3 : 2;
                 const float gap = ui_design::sc(ui_design::SP_3);

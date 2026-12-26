@@ -3104,28 +3104,99 @@ static bool party_resolve_icon_model(int species, int form, int *out_model, int 
 }
 
 static PlatProc g_party_icons_proc;
-static void party_icons_kick_for(const std::string &root) {  // made when missing (3 tries: cache/party_icons.v3.tried)
-    static std::string last_root;  // (once per game root, only after prerequisites are present or icons already exist)
+// What the start screen says under the team when there are no icons (issue #216: a player saw only the drawn balls, and
+// nothing told why). Set by the kick and the drain below, on the UI thread.
+enum { PARTY_ICONS_OK, PARTY_ICONS_MAKING, PARTY_ICONS_NO_FILES, PARTY_ICONS_NO_TOOL, PARTY_ICONS_FAILED };
+static int g_party_icons_state = PARTY_ICONS_OK;
+static int g_party_icons_exit;           // (PARTY_ICONS_FAILED: zaprompts' exit code, 0 = it didn't start or not known)
+static std::string g_party_icons_stamp;  // (what the running zaprompts was started for: party_icons_stamp)
+static std::vector<std::string> g_party_icons_roots;  // (the game roots settled in this run: each is tried once)
+static void party_icons_clear(void);
+// This version and these game files: failures are counted for them alone, so an update or a new setup tries again. (Until
+// v0.27.0 a plain number, never cleared: three failures, or three starts closed too early, and there were no icons ever)
+static std::string party_icons_stamp(const std::string &romfs) {
+    struct stat sb;
+    char v[96];
+    if (stat((is_dir(romfs) ? romfs + "/arc/data.trpfs" : romfs).c_str(), &sb)) sb.st_size = 0, sb.st_mtime = 0;
+    snprintf(v, sizeof v, "%s/%lld/%lld", LARECOMP_VERSION, (long long)sb.st_size, (long long)sb.st_mtime);
+    return v;
+}
+static int party_icons_tries(const std::string &stamp) {
+    char v[96] = "";
+    int tries = 0;
+    FILE *f = fopen(PARTY_ICONS ".v3.tried", "rb");
+    if (!f) return 0;
+    bool ok = fscanf(f, "%d %95s", &tries, v) == 2 && stamp == v;
+    fclose(f);
+    return ok ? tries : 0;
+}
+static void party_icons_failed(int exit_code) {
+    int tries = party_icons_tries(g_party_icons_stamp) + 1;
+    if (FILE *f = fopen(PARTY_ICONS ".v3.tried", "wb")) fprintf(f, "%d %s", tries, g_party_icons_stamp.c_str()), fclose(f);
+    char last[300] = "", line[300];  // (its last words into our log, the file players send)
+    if (FILE *f = fopen(PARTY_ICONS ".log", "rb")) {
+        while (fgets(line, sizeof line, f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (line[0]) memcpy(last, line, sizeof last);
+        }
+        fclose(f);
+    }
+    log_err("[launcher] team icons: not made (zaprompts exit %d, try %d): %s\n", exit_code, tries, last);
+    g_party_icons_state = PARTY_ICONS_FAILED, g_party_icons_exit = exit_code;
+}
+static void party_icons_kick_for(const std::string &root) {  // made when missing (3 failures: cache/party_icons.v3.tried)
     char tool[1100];
-    if (root.empty() || g_party_icons_proc || last_root == root) return;
+    if (root.empty() || g_party_icons_proc) return;
+    for (auto &r : g_party_icons_roots)  // (once per game root, only after prerequisites are present or icons already exist)
+        if (r == root) return;
     if (file_exists(PARTY_ICONS "/.made.v3")) {
-        last_root = root;
+        g_party_icons_roots.push_back(root);
+        g_party_icons_state = PARTY_ICONS_OK;
         return;
     }
     // (the game's data: the RomFS image the setup makes, else a romfs/ folder extracted by the player)
     std::string romfs = file_exists(root + "/romfs.bin") ? root + "/romfs.bin" : root + "/romfs";
-    if (!file_exists(romfs + (is_dir(romfs) ? "/arc/data.trpfs" : "")) ||
-        !rt_resource("zaprompts/zaprompts" PLAT_EXE_SUFFIX, "build/helper/zaprompts/zaprompts" PLAT_EXE_SUFFIX, tool, sizeof tool))
+    if (!file_exists(romfs + (is_dir(romfs) ? "/arc/data.trpfs" : ""))) {
+        g_party_icons_state = PARTY_ICONS_NO_FILES;
         return;
-    last_root = root;
-    int tries = 0;
-    if (FILE *f = fopen(PARTY_ICONS ".v3.tried", "rb")) tries = fscanf(f, "%d", &tries) == 1 ? tries : 0, fclose(f);
-    if (tries >= 3) return;
+    }
+    if (!rt_resource("zaprompts/zaprompts" PLAT_EXE_SUFFIX, "build/helper/zaprompts/zaprompts" PLAT_EXE_SUFFIX, tool, sizeof tool)) {
+        g_party_icons_state = PARTY_ICONS_NO_TOOL;  // (an antivirus took it, or an incomplete copy)
+        return;
+    }
+    g_party_icons_roots.push_back(root);
+    g_party_icons_stamp = party_icons_stamp(romfs);
+    if (party_icons_tries(g_party_icons_stamp) >= 3) {
+        g_party_icons_state = PARTY_ICONS_FAILED, g_party_icons_exit = 0;
+        log_err("[launcher] team icons: failed 3 times before, not tried again (Try again on Home does)\n");
+        return;
+    }
     mkdir("cache", 0755);
-    if (FILE *f = fopen(PARTY_ICONS ".v3.tried", "wb")) fprintf(f, "%d", tries + 1), fclose(f);
     const char *argv[] = {tool, "--romfs", romfs.c_str(), "--party-icons", PARTY_ICONS, NULL};
     g_party_icons_proc = plat_spawn(argv, PARTY_ICONS ".log", false);
-    log_err("[launcher] team icons: %s\n", g_party_icons_proc ? "being made (" PARTY_ICONS ".log)" : "zaprompts didn't start");
+    if (!g_party_icons_proc) {
+        party_icons_failed(0);
+        return;
+    }
+    g_party_icons_state = PARTY_ICONS_MAKING;
+    log_err("[launcher] team icons: being made (" PARTY_ICONS ".log)\n");
+}
+// Once a frame, between frames: zaprompts ended? Only a failure is counted: closing the start screen ends it too (Windows'
+// job object), and that says nothing about the next try.
+static void party_icons_drain(void) {
+    int r = g_party_icons_proc ? plat_proc_wait(g_party_icons_proc, false) : -1;
+    if (r < 0) return;
+    g_party_icons_proc = 0;
+    if (r == 0) g_party_icons_state = PARTY_ICONS_OK;
+    else party_icons_failed(r);
+    party_icons_clear();  // (made: looked for again)
+    g_party_species_map_loaded = false;
+}
+static void party_icons_retry(void) {  // (Home's "Try again")
+    if (g_party_icons_proc) return;
+    remove(PARTY_ICONS ".v3.tried");
+    g_party_icons_roots.clear();
+    g_party_icons_state = PARTY_ICONS_OK;
 }
 static void party_icons_kick(void) { party_icons_kick_for(g_root); }
 
@@ -3414,8 +3485,7 @@ static float party_panel(ImDrawList *dl, float x, float y, float w) {
         text(dl, F_BODY, 14, x + 20, y + (eh - ts.y) / 2, C_MUTED, msg);
         return 26 + eh;
     }
-    if (g_party_icons_proc && plat_proc_wait(g_party_icons_proc, false) >= 0)
-        g_party_icons_proc = 0, party_icons_clear(), g_party_species_map_loaded = false;  // (made: looked for again)
+    party_icons_drain();
     float gap = 10, cw = (w - gap * 5) / 6, ch = cw + 44;
     for (size_t i = 0; i < g_party.size(); i++) {
         const PartyMon &m = g_party[i];
@@ -4301,12 +4371,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         @autoreleasepool {
 #endif
         menu_apply_window_requests(win);  // (the Video tab's Fullscreen)
-        if (g_party_icons_proc && plat_proc_wait(g_party_icons_proc, false) >= 0) {
-            // Drain finished icon extraction strictly between frames (never mid-frame).
-            g_party_icons_proc = 0;
-            party_icons_clear();
-            g_party_species_map_loaded = false;
-        }
+        party_icons_drain();  // (strictly between frames, never mid-frame)
         if (g_item_icons_proc && plat_proc_wait(g_item_icons_proc, false) >= 0) g_item_icons_proc = 0, item_icons_clear();
         if (g_files_deleted) {  // (Settings > Prelaunch deleted them)
             g_files_deleted = false;
@@ -4534,6 +4599,24 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                     m.egg = egg;
                     return party_icon(m);
                 };
+                shell_cb.home.party_icons_note = []() -> launcher::views::PartyIconsNote {
+                    switch (g_party_icons_state) {
+                    case PARTY_ICONS_MAKING:
+                        return {TR("Making the Pokémon pictures from your game files...",
+                                   "Criando as imagens dos Pokémon a partir dos arquivos do jogo..."), 0, false};
+                    case PARTY_ICONS_NO_FILES:
+                        return {TR("No Pokémon pictures: the game's romfs.bin is missing.",
+                                   "Sem imagens dos Pokémon: falta o romfs.bin do jogo."), 0, true};
+                    case PARTY_ICONS_NO_TOOL:
+                        return {TR("No Pokémon pictures: zaprompts is missing from the app's folder. An antivirus may have removed it.",
+                                   "Sem imagens dos Pokémon: falta o zaprompts na pasta do app. Um antivírus pode ter removido."), 0, true};
+                    case PARTY_ICONS_FAILED:
+                        return {TR("The Pokémon pictures couldn't be made from your game files.",
+                                   "Não foi possível criar as imagens dos Pokémon a partir dos arquivos do jogo."), g_party_icons_exit, true};
+                    default: return {};
+                    }
+                };
+                shell_cb.home.retry_party_icons = party_icons_retry;
                 shell_cb.home.on_play_triggered = [&]() { shell_play_clicked = true; };
                 shell_cb.games.on_play_slot = [&](launcher::GameSlot) {
                     if (controller.request_play()) shell_play_clicked = true;
