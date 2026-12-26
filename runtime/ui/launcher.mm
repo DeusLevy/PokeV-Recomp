@@ -43,6 +43,7 @@
 #include "launcher/app/launcher_controller.h"
 #include "launcher/domain/cheats_model.h"
 #include "launcher/domain/dlc_model.h"
+#include "launcher/domain/enhancements.h"
 #include "launcher/domain/mods_model.h"
 #include "launcher/domain/party_reader.h"
 #include "launcher/app/cheat_workflow.h"
@@ -71,6 +72,7 @@ extern "C" {
 #include "romfs_build.h"
 #include "settings.h"
 #include "../hle/sv_battle_tower.h"
+#include "../hle/sv_opposite_legendary.h"
 #include "input_bind.h"
 #include "xbox_attack_layout.h"
 #include "../nvn/hd_read.h"  // (hd_pack_check: the pack's texture hash)
@@ -2559,6 +2561,7 @@ static void draw_art(ImDrawList *dl, ImVec2 o, ImVec2 ds) {
 // ---- first PLAY ever: the aspect ratio question, then how to open the in-game menu
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip / :aspect)
 static bool g_video_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:video - the recommended video settings question)
+static bool g_profile_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:profile - Vanilla or Complete Edition)
 static bool g_units_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:units - the Pokédex units question)
 static bool begin_question(const char *id, float s) {
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -2645,6 +2648,41 @@ static const char *res_label(int m) {
     if (!strcmp(n, "match")) snprintf(o, 24, "%s", TR("the window's", "a da janela"));
     else snprintf(o, 24, "%s", n);
     return o;
+}
+// ---- first PLAY since the Enhancements page does something (settings profile_asked; older settings files too): the original
+// game, or Complete Edition. Asked once; the page changes it afterwards, and a change there first is an answer too.
+static bool profile_prompt(float s, launcher::LauncherController &controller) {
+    bool done = false;
+    if (begin_question("##profile", s)) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(TR("How do you want to play Scarlet and Violet?", "Como você quer jogar Scarlet e Violet?"));
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", TR("Vanilla: the original game, unchanged.", "Vanilla: o jogo original, sem mudanças."));
+        ImGui::TextWrapped("%s", TR("Complete Edition: the other version's exclusive wild Pokémon and Paradox Pokémon appear too, and both of Charcadet's armors can be traded for.",
+                                    "Edição Completa: os Pokémon selvagens exclusivos e os Pokémon Paradoxo da outra versão também aparecem, e dá para trocar pelas duas armaduras do Charcadet."));
+        ImGui::Spacing();
+        ImGui::TextDisabled("%s", TR("It applies to both games. You can change this any time in Enhancements.",
+                                     "Vale para os dois jogos. Dá para mudar quando quiser em Aprimoramentos."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0, 14 * s));
+        float bw = 300 * s, gap = 20 * s;
+        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - 2 * bw - gap) * 0.5f);
+        int pick = -1;
+        ImGui::SetItemDefaultFocus();
+        if (ImGui::Button(TR("Vanilla", "Vanilla"), ImVec2(bw, 44 * s))) pick = 0;
+        ImGui::SameLine(0, gap);
+        if (ImGui::Button(TR("Complete Edition", "Edição Completa"), ImVec2(bw, 44 * s))) pick = 1;
+        if (pick >= 0) {
+            // (one that can't be saved is said by a toast, and asked again next time)
+            if (controller.select_gameplay_profile(pick ? launcher::GameplayProfileKind::CompleteEdition : launcher::GameplayProfileKind::Vanilla))
+                g_settings.profile_asked = true, settings_save();
+            log_err("[launcher] gameplay profile: %s (asked)\n", pick ? "Complete Edition" : "Vanilla");
+            ImGui::CloseCurrentPopup();
+            done = true;
+        }
+        ImGui::EndPopup();
+    }
+    return done;
 }
 static bool video_prompt(float s) {
     bool done = false;
@@ -3200,6 +3238,51 @@ static void battle_tower_kick(void) {
     const char *argv[] = {tool, "--romfs", romfs.c_str(), "--battle-tower", out.c_str(), own ? "--tower-teams" : NULL, TOWER_TEAMS, NULL};
     g_battle_tower_proc = plat_spawn(argv, (out + ".log").c_str(), false);
     log_err("[launcher] Battle Tower: %s\n", g_battle_tower_proc ? "being made" : "zaprompts didn't start");
+}
+
+// The other version's legendary (the Enhancements page; runtime/hle/sv_opposite_legendary.c): the scene it stands in, drawn
+// from the player's romfs.bin into cache/opposite_legendary/<game>/ by zaprompts --opposite-legendary (a second or two, in
+// the background; never shipped). Only while it is chosen, and again if the file is damaged. Once per game and run: one that
+// fails is said on the page. Called every frame.
+static launcher::LauncherAppState::ScenePrep opposite_scene_kick(int game, bool chosen) {
+    using Prep = launcher::LauncherAppState::ScenePrep;
+    static struct { PlatProc proc; Prep prep; std::string root; } g[launcher::kGameSlotCount];
+    auto &s = g[game];
+    std::string slot = active_slot_name(), dir = std::string(SV_OPPOSITE_DIR "/") + slot;
+    if (s.proc) {
+        int r = plat_proc_wait(s.proc, false);
+        if (r < 0) return s.prep;
+        s.proc = NULL;
+        s.prep = sv_opposite_scene_made(slot.c_str()) == SV_OPPOSITE_MADE ? Prep::Ready : Prep::Failed;
+        log_err("[launcher] the other version's legendary: %s (%d)\n", s.prep == Prep::Ready ? "made" : "NOT made, see its .log", r);
+    }
+    if (!chosen || s.root == g_root) return s.prep;
+    s.root = g_root;
+    s.prep = Prep::Ready;
+    if (sv_opposite_scene_made(slot.c_str()) == SV_OPPOSITE_MADE) return s.prep;
+    char tool[1100];
+    std::string romfs = file_exists(g_root + "/romfs.bin") ? g_root + "/romfs.bin" : g_root + "/romfs";
+    s.prep = Prep::Failed;
+    if (!rt_resource("zaprompts/zaprompts" PLAT_EXE_SUFFIX, "build/helper/zaprompts/zaprompts" PLAT_EXE_SUFFIX, tool, sizeof tool)) {
+        log_err("[launcher] the other version's legendary: no zaprompts here\n");
+        return s.prep;
+    }
+    mkdir("cache", 0755), mkdir(SV_OPPOSITE_DIR, 0755);
+    const char *argv[] = {tool, "--romfs", romfs.c_str(), "--opposite-legendary", dir.c_str(), slot.c_str(), NULL};
+    s.proc = plat_spawn(argv, (dir + ".log").c_str(), false);
+    if (s.proc) s.prep = Prep::Making;
+    log_err("[launcher] the other version's legendary: %s\n", s.proc ? "being made" : "zaprompts didn't start");
+    return s.prep;
+}
+
+static launcher::LauncherAppState::ScenePrep opposite_scene_step(launcher::LauncherController &controller) {
+    const int i = launcher::slot_index(controller.state().active_game);
+    bool chosen = false;
+    for (const auto &item : controller.state().resolved_profile[i].items)
+        if (item.effective && item.descriptor.id == launcher::kOppositeLegendaryId) chosen = true;
+    auto prep = opposite_scene_kick(i, chosen);
+    controller.set_opposite_scene(controller.state().active_game, prep);
+    return prep;
 }
 
 static uint64_t party_texture(const void *rgba, int w, int h) {
@@ -3976,6 +4059,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
 #endif
     controller.initialize(LARECOMP_VERSION, rt_data_root(), backend_label,
                           initial_slot, settings_ui_language(), booted_once);
+    for (const auto &d : launcher::built_in_enhancements()) controller.register_enhancement(d);
 
     {
         launcher::CheatWorkflowDeps cdeps;
@@ -4054,8 +4138,8 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
     bool test_shot_ready = false;
     if (shot_at) {
         const char *spec = getenv("LARECOMP_LAUNCHER_SHOT"), *pg = strchr(spec, ':');
+        if (strstr(spec, ":en")) { g_settings.ui_lang = UI_LANG_EN; lang_update(); controller.set_ui_language(UI_LANG_EN); }  // (first: ":enhancements" has it)
         if (strstr(spec, ":pt")) { g_settings.ui_lang = UI_LANG_PT; lang_update(); controller.set_ui_language(UI_LANG_PT); }
-        if (strstr(spec, ":en")) { g_settings.ui_lang = UI_LANG_EN; lang_update(); controller.set_ui_language(UI_LANG_EN); }
         if (strstr(spec, ":es")) { g_settings.ui_lang = UI_LANG_ES; lang_update(); controller.set_ui_language(UI_LANG_ES); }
         if (strstr(spec, ":zh")) { g_settings.ui_lang = UI_LANG_ZH; lang_update(); controller.set_ui_language(UI_LANG_ZH); }
         if (strstr(spec, ":scarlet")) controller.switch_active_game(launcher::GameSlot::Scarlet);
@@ -4133,6 +4217,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         if (pg && !strncmp(pg + 1, "aspect", 6)) g_settings.aspect_asked = g_settings.menu_tip_seen = false, g_tip_test = true;
         if (pg && !strncmp(pg + 1, "video", 5)) g_settings.video_rec = VREC_ASK, g_video_test = true;
         if (pg && !strncmp(pg + 1, "units", 5)) g_units_test = true;
+        if (pg && !strncmp(pg + 1, "profile", 7)) g_profile_test = true;
     }
 
     const char *ap = getenv("LARECOMP_LAUNCHER_AUTOPLAY");
@@ -4436,6 +4521,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                     raid_tables_kick();
                     zukan_units_kick();
                     battle_tower_kick();
+                    opposite_scene_step(controller);
                 }
 
                 launcher::views::AppShellCallbacks shell_cb;
@@ -4770,6 +4856,17 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                 if (g_settings.video_rec == VREC_ASK && g_video_rec.known && settings_video_matches_recommended())
                     g_settings.video_rec = VREC_DONE, settings_save();
                 bool offer_video = g_settings.video_rec == VREC_ASK && g_video_rec.known;
+                {   // (chosen on the page before the first PLAY: answered)
+                    static const launcher::GameplayProfileConfig before = controller.state().gameplay_profile;
+                    const auto &now = controller.state().gameplay_profile;
+                    if (!g_settings.profile_asked && (now.active_profile != before.active_profile || now.custom_enabled_ids != before.custom_enabled_ids))
+                        g_settings.profile_asked = true, settings_save();
+                }
+                if (shell_ready_to_launch && !launch_blocked &&
+                    launcher::profile_question_due(g_settings.profile_asked, controller.state().gameplay_profile))
+                    ImGui::OpenPopup("##profile"), shell_ready_to_launch = false;
+                if (g_profile_test) ImGui::OpenPopup("##profile"), g_profile_test = false;
+                if (profile_prompt(s, controller)) shell_ready_to_launch = true;  // (then the others' turn)
                 if (shell_ready_to_launch && !launch_blocked) {
                     if (offer_video) ImGui::OpenPopup("##videorec");
                     else if (!g_settings.aspect_asked) ImGui::OpenPopup("##aspect");
@@ -6782,6 +6879,8 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
     // play: hand the window to the game - fullscreen now, if that is the setting (the start screen always opens in a
     // window: ui_window_init and menu_apply_window_requests leave it windowed while g_start_screen is set)
     g_plugin_prep.shutdown();
+    // (chosen a moment ago, then Play: the game reads the scene as it starts, so it has to be there. 15 s at most)
+    for (int n = 0; n < 150 && opposite_scene_step(controller) == launcher::LauncherAppState::ScenePrep::Making; n++) usleep(100000);
     controller.shutdown();
     g_files_size_cache.stop();
     g_files_size_cache_suspended = false;

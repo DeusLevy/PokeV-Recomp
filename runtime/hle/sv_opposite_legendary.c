@@ -1,6 +1,6 @@
 // Pokémon Scarlet / Violet 4.0.0: Area Zero's second legendary Pokémon (the event sub_018: Koraidon in Scarlet, Miraidon in
 // Violet) once more as the other game's, after the player has caught this game's. A PROTOTYPE, off by default
-// (LARECOMP_SV_OPPOSITE_LEGENDARY=1). That the other one was caught: sv_opposite_save.c.
+// (the start screen's Enhancements page, or LARECOMP_SV_OPPOSITE_LEGENDARY=1). That the other one was caught: sv_opposite_save.c.
 //
 // The event is one for both games. Two things tell them apart, and both are changed for this event alone:
 //   its scripts ask "is this Scarlet?" twice (sv_cross_version.c ASKERS: the battle, camera, cry, texts)
@@ -33,13 +33,14 @@
 // state and the flag, which are both past it here).
 #include "../hle.h"
 #include "../rt.h"
+#include "enhancements.h"
+#include "sv_opposite_legendary.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define EVENT "sub_018"
 #define CAUGHT "FEVT_SUB_018_CAPTURED"
-#define DIR_ "cache/opposite_legendary/"
 #define SCENE "world/scene/parts/event/event_scenario/sub_scenario/sub_018_/sub_018_pre_start_"  // + 0 or 1, .trsog
 #define SCENE_SIZE 5644u
 static const uint64_t SCENE_FNV[2] = {0xcf60d765a1640626ull, 0x1bc700ced7339d96ull};  // (FNV-1a 64 of 4.0.0's two)
@@ -100,29 +101,38 @@ static uint64_t fnv(const uint8_t *d, uint64_t n) {
     return h;
 }
 
-// The folder to lay over the game's files, or NULL: the option is off, or nothing made yet (tools/za/sv_opposite_legendary.py)
+// Is this game's scene file there? (all of it, and the game's own: the game would get a damaged one in place of its good one)
+SvOppositeScene sv_opposite_scene_made(const char *slot) {
+    int own = !strcmp(slot, "violet");
+    uint8_t d[SCENE_SIZE + 1];
+    char p[256];
+    bool made = false;
+    snprintf(p, sizeof p, SV_OPPOSITE_DIR "/%s/.made", slot);
+    FILE *f = fopen(p, "r");
+    if (f) made = fgetc(f) == '1', fclose(f);
+    snprintf(p, sizeof p, SV_OPPOSITE_DIR "/%s/romfs/" SCENE "%d.trsog", slot, own);
+    f = made ? fopen(p, "rb") : NULL;
+    if (!f) return SV_OPPOSITE_NOT_MADE;
+    made = fread(d, 1, sizeof d, f) == SCENE_SIZE && fnv(d, SCENE_SIZE) == SCENE_FNV[own];
+    fclose(f);
+    return made ? SV_OPPOSITE_MADE : SV_OPPOSITE_DAMAGED;
+}
+
+// The folder to lay over the game's files, or NULL: it is off, or nothing made yet (the start screen makes it:
+// tools/za/sv_opposite_legendary.py)
 const char *sv_opposite_layer(void) {
     extern const char *fs_game_slot(void);
     static char p[256];
-    const char *e = getenv("LARECOMP_SV_OPPOSITE_LEGENDARY"), *slot = fs_game_slot();  // (exactly "1")
-    bool made = false;
-    if (!e || strcmp(e, "1")) return NULL;
-    snprintf(p, sizeof p, DIR_ "%s/.made", slot);
-    FILE *f = fopen(p, "r");
-    if (f) made = fgetc(f) == '1', fclose(f);
-    snprintf(p, sizeof p, DIR_ "%s/romfs/" SCENE "%d.trsog", slot, !strcmp(slot, "violet"));
-    f = made ? fopen(p, "rb") : NULL;
-    // (all of it, and the game's own: the game would get a damaged one in place of its good one)
-    static uint8_t d[SCENE_SIZE + 1];
-    bool there = f, good = f && fread(d, 1, sizeof d, f) == SCENE_SIZE && fnv(d, SCENE_SIZE) == SCENE_FNV[!strcmp(slot, "violet")];
-    made = good;
-    if (f) fclose(f);
+    const char *slot = fs_game_slot();
+    if (!rt_enhancement_on("LARECOMP_SV_OPPOSITE_LEGENDARY")) return NULL;
+    SvOppositeScene scene = sv_opposite_scene_made(slot);
+    bool made = scene == SV_OPPOSITE_MADE;
     LOG("[opposite] the other game's legendary in Area Zero: %s\n",
-        made ? "on (a prototype)" : there ? "off, its file is damaged" : "off, its file isn't made yet");
+        made ? "on (a prototype)" : scene == SV_OPPOSITE_DAMAGED ? "off, its file is damaged" : "off, its file isn't made yet");
     pthread_mutex_lock(&lock);
     s.on = made;
     pthread_mutex_unlock(&lock);
-    snprintf(p, sizeof p, DIR_ "%s/romfs", slot);
+    snprintf(p, sizeof p, SV_OPPOSITE_DIR "/%s/romfs", slot);
     return made ? p : NULL;
 }
 

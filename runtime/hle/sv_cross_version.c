@@ -19,6 +19,7 @@
 // where the moved person stands (below).
 #include "../hle.h"
 #include "../rt.h"
+#include "enhancements.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,10 +36,7 @@ static uint64_t rd64(uint64_t a) { return *(const uint64_t *)(uintptr_t)a; }
 static uint32_t rd32(uint64_t a) { return *(const uint32_t *)(uintptr_t)a; }
 static uint8_t rd8(uint64_t a) { return *(const uint8_t *)(uintptr_t)a; }
 
-static bool on(const char *env) {  // exactly "1"
-    const char *e = getenv(env);  // (not ENV(): that keeps the first answer)
-    return e && !strcmp(e, "1");
-}
+static bool on(const char *env) { return rt_enhancement_on(env); }  // (the Enhancements page, or the variable)
 
 // t[i] of a table, NULL: it has none (Table: flags 0xa, lsizenode 0xb, alimit 0xc, array 0x10, node 0x18; a node: value 0,
 // its tag 8, key tag 9, key 16, 24 bytes; an integer key's tag is 3). flags bit 7: alimit is only a hint, the array goes
