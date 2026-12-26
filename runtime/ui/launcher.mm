@@ -680,7 +680,7 @@ static bool import_packages(const std::vector<std::string> &pkgs, const std::str
 // Controls tab (both in the background: from the next start). zaprompts --install draws them into textures/prompts.new
 // and swaps that in whole itself (a game never sees half a set). Up to 3 tries per stamp (textures/prompts.tried):
 // failing leaves the game's own icons. Log: textures/prompts.log.
-#define PROMPTS_VERSION "4-xbox1"
+#define PROMPTS_VERSION "5-xbox1"  // (5: Scarlet / Violet's own icons, named by the hash the runtime looks up)
 static std::atomic<bool> g_prompts_busy{false};
 static PlatProc g_prompts_proc;  // (the one left running: a newer rebind ends it and starts over)
 static std::string prompts_stamp(const std::string &target_root = g_root) {
@@ -4489,6 +4489,18 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                         g_src = is_dir(path) || is_nup(path) ? path : path.substr(0, path.find_last_of("/\\"));
                         pthread_mutex_unlock(&g_lock);
                     }
+                }
+                continue;
+            }
+            // F11 / Alt+Enter, as in the game (menu.mm menu_handle_event). From what the window is, not from the setting: with
+            // Fullscreen on this screen is still a window, and the first press would only have switched the setting off
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                (e.key.scancode == SDL_SCANCODE_F11 ||
+                 (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))))) {
+                if (SDL_Window *w = ui_window()) {
+                    g_settings.fullscreen = !(SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN);
+                    SDL_SetWindowFullscreen(w, g_settings.fullscreen);
+                    settings_save();
                 }
                 continue;
             }

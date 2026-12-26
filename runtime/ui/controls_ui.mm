@@ -403,6 +403,22 @@ extern "C" void controls_tab_draw(float scale) {
                       "Os ícones de botões que o jogo mostra. Auto: os do controle conectado (os do teclado se não houver "
                       "controle). Vale a partir do próximo início."));
     }
+    {
+        const char *const names[] = {TR("Nintendo (A on the right)", "Nintendo (A à direita)"),
+                                     TR("Xbox (A at the bottom)", "Xbox (A embaixo)"), TR("Custom", "Personalizado")};
+        int v = bind_face_layout();
+        if (opt_choice(TR("A / B / X / Y layout", "Layout de A / B / X / Y"), &v, names, v == FACE_CUSTOM ? 3 : 2, FACE_SWITCH,
+                       TR("Where the controller's A, B, X and Y are, all four at once. Nintendo: also for a controller with "
+                          "Nintendo's letters that the system takes for an Xbox one (8BitDo). Button icons only chooses the "
+                          "drawings.",
+                          "Onde ficam o A, B, X e Y do controle, os quatro de uma vez. Nintendo: também para um controle com as "
+                          "letras da Nintendo que o sistema toma por um de Xbox (8BitDo). Ícones dos botões só escolhe os "
+                          "desenhos."))) {
+            bind_face_layout_set(v);
+            settings_save();
+            launcher_prompts_refresh();  // (the icons name what the bindings press: as after a capture)
+        }
+    }
     opt_toggle(TR("Battle moves by position", "Golpes por posição"), &g_settings.battle_abxy_position, false,
                TR("While ZL is held, the controller's A / B / X / Y go by position (the Switch's A on the right), so each "
                   "move is on the button where the game draws it. The rest of the game keeps your bindings.",

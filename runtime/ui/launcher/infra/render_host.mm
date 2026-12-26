@@ -150,6 +150,13 @@ bool RenderHost::init(int initial_ui_lang, bool enable_screenshot_readback) {
     win_ = ui_window();
     if (!win_) return false;
     input_mouse_release(win_);
+    // Back from the game: its window is this one, and in full screen it stayed so with no way out but Alt+F4. The start
+    // screen is a window (runtime/nvn/vulkan/device.c ui_window_init); the setting is kept, Play applies it again. Waited
+    // for (SDL_SyncWindow has a timeout): the sizes just below are read from it.
+    if (SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN) {
+        SDL_SetWindowFullscreen(win_, false);
+        SDL_SyncWindow(win_);
+    }
 
 #ifdef __APPLE__
     @autoreleasepool {

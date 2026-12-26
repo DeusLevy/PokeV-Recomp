@@ -54,6 +54,11 @@ int input_menu_family(uint32_t sdl_joystick_id); // runtime/hle/input.c: our men
 void bind_reset(int dev);
 bool bind_is_default(int dev);
 bool bind_is_default_slot(int dev, int slot);
+// The controller's A / B / X / Y as a whole: the Switch's places (A on the right; Nintendo controllers and those with
+// Nintendo's letters), an Xbox controller's letters (A at the bottom, X and Y the other way round too), or neither.
+enum { FACE_SWITCH, FACE_XBOX, FACE_CUSTOM };
+int bind_face_layout(void);
+void bind_face_layout_set(int layout);         // all four at once; another input on one of them swaps (as a capture)
 
 // "Click a binding, then press": begun from the UI; the next press (any thread's SDL event) is taken. Escape cancels,
 // as does BIND_CAPTURE_MS without a press. On a conflict the two inputs swap.
