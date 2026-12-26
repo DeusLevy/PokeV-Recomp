@@ -24,9 +24,10 @@
 
 #define KEPT "raid_event_before.bin"
 #define KEPT_HEAD "raid event 1\n"
-#define EVENT_ID 2026122650u  // ours: no other's (they are dates and a number too). One to change with the tables below
+#define EVENT_ID 2026122670u  // ours: no other's (they are dates and a number too). One to change with the tables below
 // (and the one before goes here: a save with it gets the new tables, and what KEPT holds stays the save's own event)
-static bool ours(uint32_t id) { return id == EVENT_ID || id == 2026122610u; }  // (2026122610: a test build's, one crystal each)
+// (2026122610 and 2026122650: test builds', whose crystals of the first day had ordinary Pokémon in them, see GROUP_OF_KEY)
+static bool ours(uint32_t id) { return id == EVENT_ID || id == 2026122610u || id == 2026122650u; }
 int fs_replace_file(const char *from, const char *to);  // runtime/services/fs.c
 
 // The save's blocks of the event, all of a fixed size (the game stops at another), all zeros where there never was one
@@ -39,6 +40,11 @@ static const struct { uint32_t key, len; } BLOCKS[EVENT_BLOCKS] = {
 // Paldea's crystals: after two seeds of 8 bytes, 32 bytes each: is it there (32 bits), ..., what is in it (+24)
 #define CRYSTALS_KEY 0xcaac8800u
 enum { CRYSTALS_AT = 16, CRYSTAL = 32, CRYSTAL_KIND = 24, ORDINARY = 0, EVENT = 2, MIGHTIEST = 3 };  // (1: the black ones)
+
+// Which group of the event each of the 100 is of, 32 bits each, -1: none. The game fills it as it draws them; an event
+// crystal without its group here glows like one and has an ordinary Pokémon in it
+#define GROUP_OF_KEY 0x292b0e45u
+#define GROUP_OF_LEN 400u
 
 // ---- the tables, FlatBuffers written forwards: a table, then what it points at
 typedef struct { uint8_t *p; uint32_t n, cap; } Out;
@@ -149,20 +155,22 @@ static void block_xor(const Block *b, uint8_t *to, const uint8_t *from) {  // ou
 // The event in the save goes and `event` (all five blocks, one after another) comes; its first n crystals are there at
 // once, as the game draws them: the first of the list. NULL: only looks whether the save can be changed
 static bool change(const Save *s, const uint8_t *event, int n) {
-    Block b[EVENT_BLOCKS], c;
+    Block b[EVENT_BLOCKS], c, g;
     if (!event_blocks(s, b) || !find_block(s, CRYSTALS_KEY, &c) || (c.type != 4 && c.type != 5) || c.len < CRYSTALS_AT + CRYSTAL || c.len > BLOCKS_MAX) return false;
+    if (!find_block(s, GROUP_OF_KEY, &g) || (g.type != 4 && g.type != 5) || g.len != GROUP_OF_LEN || (c.len - CRYSTALS_AT) / CRYSTAL > GROUP_OF_LEN / 4) return false;
     if (!event) return true;
+    uint8_t group_of[GROUP_OF_LEN], *group = group_of;
     uint8_t *crystals = malloc(c.len);
     if (!crystals) return false;
     for (int i = 0; i < EVENT_BLOCKS; event += b[i++].len) block_xor(&b[i], b[i].p + b[i].head, event);
-    block_xor(&c, crystals, c.p + c.head);
-    for (uint32_t at = CRYSTALS_AT; at + CRYSTAL <= c.len; at += CRYSTAL) {
+    block_xor(&c, crystals, c.p + c.head), memset(group_of, 255, sizeof group_of);  // (all of them were of the event that goes)
+    for (uint32_t at = CRYSTALS_AT; at + CRYSTAL <= c.len; at += CRYSTAL, group += 4) {
         uint32_t kind = rd32(crystals + at + CRYSTAL_KIND);
         if (kind == EVENT || kind == MIGHTIEST) kind = ORDINARY;  // (of the event that goes)
-        if (n && rd32(crystals + at) == 1 && kind == ORDINARY) kind = EVENT, n--;
+        if (n && rd32(crystals + at) == 1 && kind == ORDINARY) kind = EVENT, w32(group, (uint32_t)(NSTARTERS - (n - 1) / EACH)), n--;
         w32(crystals + at + CRYSTAL_KIND, kind);
     }
-    block_xor(&c, c.p + c.head, crystals);
+    block_xor(&c, c.p + c.head, crystals), block_xor(&g, g.p + g.head, group_of);
     free(crystals);
     return true;
 }

@@ -13,9 +13,9 @@ bool rt_enhancement_on(const char *env) { assert(!strcmp(env, "LARECOMP_SV_START
 void rt_log(const char *fmt, ...) { va_list a; va_start(a, fmt), vsnprintf(logged, sizeof logged, fmt, a), va_end(a); }
 int fs_replace_file(const char *from, const char *to) { return no_files ? -1 : rename(from, to); }
 
-enum { ENEMIES, GROUPS, REWARDS, LOTTERY, ID, CRYSTALS, OTHER, N };
-static const uint32_t KEY[N] = {0x0520a1b0, 0x095451e4, 0x7d6c2b82, 0xa52b4811, 0x37b99b4d, 0xcaac8800, 0x12345678};
-static uint32_t LEN[N] = {30000, 88, 27456, 53464, 4, 3224, 777};
+enum { ENEMIES, GROUPS, REWARDS, LOTTERY, ID, CRYSTALS, GROUP_OF, OTHER, N };
+static const uint32_t KEY[N] = {0x0520a1b0, 0x095451e4, 0x7d6c2b82, 0xa52b4811, 0x37b99b4d, 0xcaac8800, 0x292b0e45, 0x12345678};
+static uint32_t LEN[N] = {30000, 88, 27456, 53464, 4, 3224, 400, 777};
 static uint8_t data[N][60000], got[N][60000], file[200000], was[200000];
 static size_t len;
 static void add(const uint8_t *p, size_t n) { memcpy(file + len, p, n), len += n; }
@@ -45,6 +45,7 @@ static void look(void) {  // -> got; its hash must be right
 static uint32_t *crystal(uint8_t *d, int i) { return (uint32_t *)(void *)(d + 16 + 32 * i); }
 static void fresh(bool event) {  // a save with 69 crystals and, if so, somebody else's event with 3 of them
     memset(data, 0, sizeof data);
+    memset(data[GROUP_OF], 255, LEN[GROUP_OF]);
     for (uint32_t i = 0; i < 777; i++) data[OTHER][i] = (uint8_t)(i * 7);
     for (int i = 0; i < 100; i++) crystal(data[CRYSTALS], i)[0] = i < 40 || (i > 60 && i < 90), crystal(data[CRYSTALS], i)[4] = 1000u + (uint32_t)i;
     crystal(data[CRYSTALS], 0)[0] = 0, crystal(data[CRYSTALS], 2)[6] = 1;  // (0: taken; 2: a black one)
@@ -52,6 +53,7 @@ static void fresh(bool event) {  // a save with 69 crystals and, if so, somebody
         for (int k = ENEMIES; k < ID; k++) for (uint32_t i = 0; i < LEN[k]; i++) data[k][i] = (uint8_t)(i * 31 + (uint32_t)k);
         *(uint32_t *)(void *)data[ID] = 2026102301;
         crystal(data[CRYSTALS], 1)[6] = 2, crystal(data[CRYSTALS], 7)[6] = 3, crystal(data[CRYSTALS], 80)[6] = 2;
+        data[GROUP_OF][4] = 1, data[GROUP_OF][28] = 2, data[GROUP_OF][320] = 5, memset(data[GROUP_OF] + 5, 0, 3), memset(data[GROUP_OF] + 29, 0, 3), memset(data[GROUP_OF] + 321, 0, 3);
     }
     make_save(), memcpy(was, file, len);
 }
@@ -59,6 +61,15 @@ static void again(void) { memcpy(data, got, sizeof data), make_save(), memcpy(wa
 static void reads(bool with) { on = with, *logged = 0, sv_starter_raids_save_read("a/save_0/main", file, len), look(); }
 static bool same(void) { return !memcmp(was, file, len); }
 static int kinds(int kind) { int n = 0; for (int i = 0; i < 100; i++) n += crystal(got[CRYSTALS], i)[6] == (uint32_t)kind; return n; }
+// the nine: three of each group, in the list's order; no other crystal is of a group
+static void groups(int want) {
+    int n = 0;
+    for (int i = 0; i < 100; i++) {
+        int32_t g = (int32_t)rd32(got[GROUP_OF] + 4 * i);
+        assert(crystal(got[CRYSTALS], i)[6] == 2 ? g == n++ / 3 + 1 : g == -1);
+    }
+    assert(n == want);
+}
 static bool there(const char *p) { struct stat st; return !stat(p, &st); }
 static void folder(void) { assert(!system("rm -rf a && mkdir -p a/save_0")); }
 
@@ -86,7 +97,7 @@ static void the_event(void) {
     for (uint32_t i = 0; i < n; i++) {
         uint32_t r = sub(to(e + 4 * i), 0), group = (uint32_t)num(r, 2, 1), star = (uint32_t)num(r, 3, 4);
         assert(group >= 1 && group <= 3 && star >= 1 && star <= 5 && !seen[group - 1][star - 1]++);
-        assert(!num(r, 0, 2) && num(r, 1, 4) == 2026122651u + i && num(r, 4, 1) && num(r, 5, 8) && num(r, 6, 8) && num(r, 7, 1) == 1);
+        assert(!num(r, 0, 2) && num(r, 1, 4) == 2026122671u + i && num(r, 4, 1) && num(r, 5, 8) && num(r, 6, 8) && num(r, 7, 1) == 1);
         uint32_t mon = sub(r, 9), size = sub(r, 10), boss = sub(r, 11), time = sub(r, 12);
         assert((int)num(mon, 0, 2) == SPECIES[group - 1] && (int)num(mon, 4, 4) == LEVEL[star - 1] && num(r, 8, 1) == num(mon, 4, 4));
         for (uint32_t k = 7; k <= 10; k++) assert(!num(sub(mon, k), 0, 2));
@@ -97,10 +108,10 @@ static void the_event(void) {
     }
     e = entries(GROUPS, &n), assert(n == 1);
     uint32_t g = to(e), c = sub(g, 1);
-    assert(num(g, 0, 4) == 2026122650u);
+    assert(num(g, 0, 4) == 2026122670u);
     for (uint32_t i = 0; i < 10; i++) assert(field(c, i, 1) && num(c, i, 1) == (i < 3 ? 3 : 0));
     entries(REWARDS, &n), assert(!n), entries(LOTTERY, &n), assert(!n);
-    assert(rd32(got[ID]) == 2026122650u && !memcmp(got[OTHER], data[OTHER], LEN[OTHER]) && !memcmp(got[CRYSTALS], data[CRYSTALS], 16));
+    assert(rd32(got[ID]) == 2026122670u && !memcmp(got[OTHER], data[OTHER], LEN[OTHER]) && !memcmp(got[CRYSTALS], data[CRYSTALS], 16));
 }
 
 int main(void) {
@@ -111,23 +122,26 @@ int main(void) {
     folder(), fresh(false), reads(true), the_event();
     assert(kinds(2) == 9 && crystal(got[CRYSTALS], 1)[6] == 2 && crystal(got[CRYSTALS], 2)[6] == 1 && crystal(got[CRYSTALS], 3)[6] == 2 && crystal(got[CRYSTALS], 10)[6] == 2 && !crystal(got[CRYSTALS], 11)[6]);
     for (int i = 0; i < 100; i++) assert(!memcmp(crystal(got[CRYSTALS], i), crystal(data[CRYSTALS], i), 24));
+    groups(9);
     assert(there("a/backups/main_before_starter_raids.bak") && !there("a/save_0/raid_event_before.bin"));
     // saved, and read again: it stays as the game has it (a crystal taken isn't back)
     again(), crystal(data[CRYSTALS], 1)[0] = 0, crystal(data[CRYSTALS], 1)[6] = 0, make_save(), memcpy(was, file, len);
     reads(true), assert(same()), reads(true), assert(same());
     // off: as if there had never been one
-    reads(false), assert(!same() && !kinds(2));
+    reads(false), assert(!same() && !kinds(2)), groups(0);
     for (int k = ENEMIES; k <= ID; k++) for (uint32_t i = 0; i < LEN[k]; i++) assert(!got[k][i]);
     again(), reads(false), assert(same());
 
     // somebody else's event: kept, and back, byte for byte
     static uint8_t theirs[ID + 1][60000];
-    folder(), fresh(true), memcpy(theirs, data, sizeof theirs), reads(true), the_event(), assert(kinds(2) == 9 && !kinds(3) && strstr(logged, "kept"));
-    again(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2) && strstr(logged, "back"));
+    folder(), fresh(true), memcpy(theirs, data, sizeof theirs), reads(true), the_event(), assert(kinds(2) == 9 && !kinds(3) && strstr(logged, "kept")), groups(9);
+    again(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2) && strstr(logged, "back")), groups(0);
     // an older version's event of ours: the new one takes its place at once, and the save's own is still the one kept
     folder(), fresh(true), reads(true), again(), *(uint32_t *)(void *)data[ID] = 2026122610, data[ENEMIES][100] ^= 1;
     for (int i = 0, n = 0; i < 100; i++) if (crystal(data[CRYSTALS], i)[6] == 2 && n++ >= 3) crystal(data[CRYSTALS], i)[6] = 0;
-    make_save(), reads(true), the_event(), assert(kinds(2) == 9 && strstr(logged, "older"));
+    memset(data[GROUP_OF], 255, LEN[GROUP_OF]);  // (as those builds left it)
+    make_save(), reads(true), the_event(), assert(kinds(2) == 9 && strstr(logged, "older")), groups(9);
+    again(), *(uint32_t *)(void *)data[ID] = 2026122650, memset(data[GROUP_OF], 255, LEN[GROUP_OF]), make_save(), reads(true), the_event(), groups(9);
     again(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2));
     // (turned off with it still there: the same)
     folder(), fresh(true), reads(true), again(), *(uint32_t *)(void *)data[ID] = 2026122610, make_save(), reads(false), assert(!memcmp(got, theirs, sizeof theirs) && !kinds(2));
@@ -148,7 +162,7 @@ int main(void) {
         sv_starter_raids_save_read(*p, file, len), assert(same());
     sv_starter_raids_save_read("a/save_0/main", file, len - 40), assert(same());
     file[5000] ^= 1, memcpy(was, file, len), sv_starter_raids_save_read("a/save_0/main", file, len), assert(same());
-    for (int k = ENEMIES; k <= CRYSTALS; k++) LEN[k] += k == CRYSTALS ? 60000 - 3224 : 4, fresh(true), LEN[k] += 0, sv_starter_raids_save_read("a/save_0/main", file, len), assert(same()), LEN[k] -= k == CRYSTALS ? 60000 - 3224 : 4;
+    for (int k = ENEMIES; k <= GROUP_OF; k++) LEN[k] += k == CRYSTALS ? 60000 - 3224 : 4, fresh(true), LEN[k] += 0, sv_starter_raids_save_read("a/save_0/main", file, len), assert(same()), LEN[k] -= k == CRYSTALS ? 60000 - 3224 : 4;
     // no crystal yet (early in the story): the event is there, for the day they are
     folder(), fresh(false), memset(data[CRYSTALS], 0, LEN[CRYSTALS]), make_save(), reads(true), the_event(), assert(!kinds(2));
     // "backup" is read like "main"
