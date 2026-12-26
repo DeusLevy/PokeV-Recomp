@@ -4492,6 +4492,18 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                 }
                 continue;
             }
+            // F11 / Alt+Enter, as in the game (menu.mm menu_handle_event). From what the window is, not from the setting: with
+            // Fullscreen on this screen is still a window, and the first press would only have switched the setting off
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat &&
+                (e.key.scancode == SDL_SCANCODE_F11 ||
+                 (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))))) {
+                if (SDL_Window *w = ui_window()) {
+                    g_settings.fullscreen = !(SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN);
+                    SDL_SetWindowFullscreen(w, g_settings.fullscreen);
+                    settings_save();
+                }
+                continue;
+            }
             if (!launcher_pad_event(e)) ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT) {
                 g_cancel_build = true;
