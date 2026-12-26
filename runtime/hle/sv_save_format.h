@@ -1,6 +1,6 @@
 // Pokémon Scarlet / Violet's save (SCBlock format, as PKHeX's SwishCrypto reads it): the whole file XORed with a fixed pad,
 // then blocks of key, type and data, each XORed with a stream made from its key, and at the end a SHA-256.
-// Used by sv_prologue.c (which changes one) and sv_opposite_save.c (which only looks).
+// Used by sv_prologue.c and sv_starter_raids.c (which change one) and sv_opposite_save.c (which only looks).
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -117,7 +117,7 @@ static bool save_open(Save *s, size_t n) {
     pad(s->p, s->n);
     return true;
 }
-static bool save_read(const char *path, Save *s) {
+__attribute__((unused)) static bool save_read(const char *path, Save *s) {
     FILE *f = fopen(path, "rb");
     long n = 0;
     s->p = NULL;

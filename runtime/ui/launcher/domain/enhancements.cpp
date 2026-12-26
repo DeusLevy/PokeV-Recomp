@@ -16,6 +16,7 @@ const struct { const char *id, *env; } kSwitches[] = {
     {"paradox-pokemon", "LARECOMP_SV_PARADOX_PAST"},    // (Violet's: Scarlet has them)
     {"paradox-pokemon", "LARECOMP_SV_PARADOX_FUTURE"},  // (Scarlet's)
     {"armor-exchange", "LARECOMP_SV_CROSS_VERSION_ARMOR"},
+    {"starter-raids", "LARECOMP_SV_STARTER_RAIDS"},
     {kOppositeLegendaryId, "LARECOMP_SV_OPPOSITE_LEGENDARY"},
 };
 
@@ -49,6 +50,10 @@ const std::vector<EnhancementDescriptor> &built_in_enhancements() {
              UI_TR("In Zapapico, both people are there: one trades for the Auspicious Armor, the other for the Malicious Armor. Charcadet can evolve into Armarouge and Ceruledge in one game.",
                    "Em Zapapico, as duas pessoas estão lá: uma troca pela Auspicious Armor e a outra pela Malicious Armor. Charcadet pode evoluir para Armarouge e Ceruledge no mesmo jogo."),
              EnhancementCategory::Evolution, true),
+        make("starter-raids", UI_TR("Paldea's starters in Tera Raids", "Iniciais de Paldea em Tera Raids"),
+             UI_TR("Sprigatito, Fuecoco and Quaxly can be caught in Tera Raids, also without internet: each day, one glowing crystal of each in Paldea. If your save has another raid event, it comes back when you turn this off.",
+                   "Sprigatito, Fuecoco e Quaxly podem ser capturados em Tera Raids, também sem internet: a cada dia, um cristal brilhante de cada um em Paldea. Se o seu save tiver outro evento de raids, ele volta quando você desligar esta opção."),
+             EnhancementCategory::Encounters, true),
         // (not in Complete Edition while it is a prototype: nobody has tried it in the game on Windows or macOS)
         make(kOppositeLegendaryId, UI_TR("The other version's legendary", "O lendário da outra versão"),
              UI_TR("Experimental. After you catch the second Koraidon or Miraidon in Area Zero, the other game's one can be met there too, once, from the next time you start the game. It doesn't appear if you already have one in your party or boxes.",
