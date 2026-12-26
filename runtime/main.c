@@ -19,6 +19,7 @@
 #include "kernel.h"
 #include "rando.h"
 #include "platform.h"
+#include "hle/enhancements.h"
 #include "gamebuild.h"  // (gamelib_old_cpu)
 #include <stdio.h>
 #if defined(__x86_64__) || defined(__i386__)
@@ -263,6 +264,8 @@ static void boot(const char *root) {
         const GameIdentity *gid = game_identity_for_dir(root);
         fs_set_save_root(game_identity_save_root(gid, save_root, sizeof save_root));
         fs_set_game_slot(gid && gid->slot ? gid->slot : "violet");
+        rt_enhancements_clear();
+        if (gid && gid->slot) rt_enhancements_load(gid->slot);
         if (gid) LOG("[main] game: %s %s (save root: %s)\n", gid->game, gid->version, save_root);
         // the save folder is in use from here until teardown() returns to the start screen (F1) or the process ends; an
         // in-place game restart keeps it. The start screen of another copy won't edit, import or restore over it

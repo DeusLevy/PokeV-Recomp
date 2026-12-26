@@ -127,6 +127,8 @@ struct LauncherAppState {
     // Gameplay Profiles & Enhancements (independent of game installation state and cheats)
     GameplayProfileConfig gameplay_profile;
     ResolvedGameplayProfile resolved_profile[kGameSlotCount];
+    // The other version's legendary (kOppositeLegendaryId) needs a file made from the player's game files first
+    enum class ScenePrep { None, Making, Ready, Failed } opposite_scene[kGameSlotCount] = {};
 
     BuildStateSnapshot build;
     DlcSnapshot dlc;                                         // "Add DLC": the running import, how each game's last one went

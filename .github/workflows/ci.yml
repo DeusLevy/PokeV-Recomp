@@ -343,10 +343,12 @@ jobs:
             tools/test_edit_lock.py
             tools/test_launcher_foundation.py
             tools/test_launcher_m2.py
+            tools/test_enhancements.py
             tools/test_launcher_ui.py
             tools/test_launcher_dpi.py
             tools/test_launcher_dlc.py
             tools/test_launcher_pickers.py
+            tools/test_cjk_font.py
             tools/test_launcher_mod_archive.py
           )
           if [ "${{ matrix.platform }}" = "linux" ]; then
@@ -361,6 +363,9 @@ jobs:
               tools/test_sv_move_arrival.py
               tools/test_sv_encounters.py
               tools/test_sv_cross_version.py
+              tools/test_sv_opposite_legendary.py
+              tools/test_sv_opposite_save.py
+              tools/test_sv_save_edit.py
               tools/test_sv_event_wait.py
               tools/test_sv_timeline.py
               tools/test_sv_turn_steps.py

@@ -111,6 +111,7 @@ typedef struct {
     bool mirror_mode;    // the world mirrored left to right (Gameplay tab): renderers + runtime/hle/input.c
     int language;        // LANG_AUTO or an index into g_language_codes: the game's text language
     int units;           // UNITS_*: the Pokédex's heights / weights (auto = the text language's own)
+    bool profile_asked;  // the start screen's one-time "original or Complete Edition?" question was answered (enhancements.h)
     bool units_asked;    // the start screen's one-time "metric or imperial?" question (English only) was answered
     int prompts;         // PROMPTS_*: button glyphs (auto = follow the controller SDL reports): runtime/nvn/texpatch.c
     int menu_confirm;    // MENU_CONFIRM_*: game layout (right confirms, bottom goes back) or the controller's convention

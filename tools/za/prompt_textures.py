@@ -44,6 +44,8 @@ ap.add_argument('--raid-tables', metavar='FILE', help="Scarlet / Violet's Paldea
                 'Raid Shiny Cheat: runtime/hle/sv_tera_raid_shiny.c; then make nothing else)')
 ap.add_argument('--battle-tower', metavar='DIR', help="Scarlet / Violet's Battle Tower (settings battle_tower: "
                 'tools/za/sv_battle_tower.py) into DIR; then make nothing else')
+ap.add_argument('--opposite-legendary', metavar=('DIR', 'GAME'), nargs=2, help="Area Zero's second legendary, for the other game's "
+                '(tools/za/sv_opposite_legendary.py): its scene, of GAME (scarlet, violet), into DIR; then make nothing else')
 ap.add_argument('--tower-teams', metavar='FILE', help="its sets, instead of tools/tower/pool.txt's")
 ap.add_argument('--zukan-units', metavar='DIR', help="Scarlet / Violet's Pokédex heights / weights in the other unit "
                 'system into DIR/metric and DIR/imperial (settings units: tools/za/sv_zukan_units.py; then make nothing else)')
@@ -488,6 +490,19 @@ if args.battle_tower:
     except (ValueError, struct.error, IndexError, OSError) as e:  # (as --zukan-units: the run ends cleanly)
         sys.exit(f'battle tower: {type(e).__name__}: {e}')
     print('battle tower: made', flush=True)
+    sys.exit(0)
+
+
+# ------------------------------------------------------------------ the other game's legendary (--opposite-legendary)
+if args.opposite_legendary:
+    import sv_opposite_legendary
+    out, game = args.opposite_legendary
+    if game not in ('scarlet', 'violet'): sys.exit(f'opposite legendary: no such game: {game}')
+    try:
+        sv_opposite_legendary.make(open_game(args.romfs[0])[0], unpack, game, out)
+    except (sv_opposite_legendary.Error, ValueError, struct.error, IndexError, OSError) as e:
+        sys.exit(f'opposite legendary: {type(e).__name__}: {e}')
+    print('opposite legendary: made', flush=True)
     sys.exit(0)
 
 
