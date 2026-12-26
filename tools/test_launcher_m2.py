@@ -2891,11 +2891,11 @@ def build_and_run_party_icons_latch_suite(cxx, extra_flags, label, td):
     proves:
       1. Missing romfs or zaprompts never latches last_root and retries once prerequisites appear.
       2. Steady-state .made.v3 latches last_root immediately (0 per-frame stat() calls).
-      3. plat_spawn failure does not spin-loop; tries >= 3 stops spawning.
+      3. plat_spawn failure does not spin-loop; 3 failures stop spawning, for this version and these files only.
       4. Explicit Scarlet root works even while g_root is uninstalled Violet.
       5. shell_cb.pokemon.kick_icons checks GameReadiness::Ready and calls party_icons_kick_for()."""
     launcher_src = (ROOT / "runtime/ui/launcher.mm").read_text(encoding="utf-8")
-    start_marker = "static PlatProc g_party_icons_proc;\nstatic void party_icons_kick_for("
+    start_marker = "static PlatProc g_party_icons_proc;\n"
     start = launcher_src.index(start_marker)
     end = launcher_src.index("\n// The Tera Raid Shiny Cheat", start)
     fn_src = launcher_src[start:end]
@@ -2940,8 +2940,10 @@ def build_and_run_party_icons_latch_suite(cxx, extra_flags, label, td):
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 #include <sys/stat.h>
 
+#define LARECOMP_VERSION "v9.9.9"
 #define PARTY_ICONS "cache/party_icons"
 #define PLAT_EXE_SUFFIX ""
 
@@ -2952,6 +2954,9 @@ static bool g_spawn_fail = false;
 static int g_spawn_calls = 0;
 static int g_stat_calls = 0;
 static std::string g_last_romfs_arg;
+static bool g_party_species_map_loaded = true;
+static int g_wait = -1;  // (what plat_proc_wait says: -1 still running)
+static int plat_proc_wait(PlatProc, bool) {{ return g_wait; }}
 
 static bool file_exists(const std::string &p) {{
     g_stat_calls++;
@@ -2980,6 +2985,13 @@ static PlatProc plat_spawn(const char *const *argv, const char *, bool) {{
 #endif
 
 {fn_src}
+static void party_icons_clear(void) {{}}
+static std::string tried() {{
+    std::ifstream f("cache/party_icons.v3.tried", std::ios::binary);
+    std::string s;
+    std::getline(f, s);
+    return s;
+}}
 
 int main(int argc, char **argv) {{
     assert(argc >= 2);
@@ -2991,6 +3003,7 @@ int main(int argc, char **argv) {{
     party_icons_kick();
     assert(g_spawn_calls == 0);
     assert(g_party_icons_proc == 0);
+    assert(g_party_icons_state == PARTY_ICONS_NO_FILES);
 
     // 2. romfs.bin appears, but zaprompts still missing -> must NOT spawn and must NOT latch last_root.
     std::filesystem::create_directories(wd / "extracted");
@@ -2998,6 +3011,7 @@ int main(int argc, char **argv) {{
     party_icons_kick();
     assert(g_spawn_calls == 0);
     assert(g_party_icons_proc == 0);
+    assert(g_party_icons_state == PARTY_ICONS_NO_TOOL);
 
     // 3. zaprompts now becomes available for the SAME g_root -> must spawn immediately!
     g_tool_available = true;
@@ -3005,6 +3019,9 @@ int main(int argc, char **argv) {{
     assert(g_spawn_calls == 1);
     assert(g_party_icons_proc == 1);
     assert(g_last_romfs_arg == "extracted/romfs.bin");
+    assert(g_party_icons_state == PARTY_ICONS_MAKING);
+    party_icons_drain();  // (still running)
+    assert(g_party_icons_proc == 1 && tried().empty());  // a start alone isn't counted: closing the app isn't a failure
 
     // 4. Subsequent call while active or after draining on the same root must NOT double-spawn.
     party_icons_kick();
@@ -3027,12 +3044,42 @@ int main(int argc, char **argv) {{
     assert(g_spawn_calls == 2);  // No spin-loop after failed spawn
     g_spawn_fail = false;
 
-    // 6. tries >= 3 stops spawning even on a new root.
-    {{ std::ofstream f(wd / "cache/party_icons.v3.tried", std::ios::binary); f << "3"; }}
+    assert(g_party_icons_state == PARTY_ICONS_FAILED);
+
+    // 6. A failed zaprompts is counted, for this version and these files; the third stops it, "Try again" starts over.
     std::filesystem::create_directories(wd / "games/violet");
     {{ std::ofstream f(wd / "games/violet" / "romfs.bin", std::ios::binary); f << "V_ROMFS"; }}
+    const std::string stamp = party_icons_stamp("games/violet/romfs.bin");
+    assert(stamp.rfind("v9.9.9/7/", 0) == 0);
+    {{ std::ofstream f(wd / "cache/party_icons.v3.tried", std::ios::binary); f << "3"; }}  // (v0.27.0 and before)
     party_icons_kick_for("games/violet");
-    assert(g_spawn_calls == 2);
+    assert(g_spawn_calls == 3);
+    g_wait = 1;
+    party_icons_drain();
+    g_wait = -1;
+    assert(g_party_icons_proc == 0 && !g_party_species_map_loaded);
+    assert(g_party_icons_state == PARTY_ICONS_FAILED && g_party_icons_exit == 1);
+    assert(tried() == "1 " + stamp);
+    party_icons_kick_for("games/violet");
+    party_icons_kick_for("games/scarlet");
+    assert(g_spawn_calls == 3);  // once a run each, also when two games are asked for in turn
+    {{ std::ofstream f(wd / "cache/party_icons.v3.tried", std::ios::binary); f << "3 " << stamp; }}
+    g_party_icons_roots.clear();  // (the next run)
+    party_icons_kick_for("games/violet");
+    assert(g_spawn_calls == 3 && g_party_icons_state == PARTY_ICONS_FAILED);
+    {{ std::ofstream f(wd / "cache/party_icons.v3.tried", std::ios::binary); f << "3 v9.9.8" << stamp.substr(6); }}
+    g_party_icons_roots.clear();
+    party_icons_kick_for("games/violet");
+    assert(g_spawn_calls == 4);  // another version's failures don't count
+    g_party_icons_proc = 0;
+    {{ std::ofstream f(wd / "cache/party_icons.v3.tried", std::ios::binary); f << "3 " << stamp; }}
+    party_icons_retry();
+    party_icons_kick_for("games/violet");
+    assert(g_spawn_calls == 5 && tried().empty());
+    g_wait = 0;
+    party_icons_drain();
+    assert(g_party_icons_state == PARTY_ICONS_OK && tried().empty());
+    party_icons_retry();
 
     // 7. D1: Steady-state .made.v3 latches last_root immediately -> 0 stat() calls on subsequent frames!
     std::filesystem::create_directories(wd / "cache/party_icons");

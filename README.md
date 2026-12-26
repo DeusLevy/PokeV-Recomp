@@ -118,6 +118,9 @@ that already has the DLC needs nothing else.
 
 **4. Click Play.** Press **F1** at any time for the settings.
 
+**Straight into a game.** To skip the start screen, for a shortcut or another launcher, open it with `--play scarlet` or
+`--play violet` (Windows: `PokeV-Recomp.exe --play scarlet`). With `--play` alone it opens the game last chosen on the start screen.
+
 ### Will it run on my PC?
 
 | | Expected minimum |

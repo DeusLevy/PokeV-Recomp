@@ -99,6 +99,11 @@ int main(int argc, char **argv) {
         }
     CHECK(supported == 2);
 
+    // a game named on the command line (--play scarlet, --game-slot violet: issue #217)
+    CHECK(game_identity_slot_arg("scarlet") && !strcmp(game_identity_slot_arg("scarlet"), "scarlet"));
+    CHECK(game_identity_slot_arg("Violet") && !strcmp(game_identity_slot_arg("Violet"), "violet"));
+    CHECK(!game_identity_slot_arg("scarlett") && !game_identity_slot_arg("scarle") && !game_identity_slot_arg(""));
+    CHECK(!game_identity_slot_arg(NULL) && !game_identity_slot_arg("extracted"));
     if (failures) { fprintf(stderr, "%d check(s) failed\n", failures); return 1; }
     printf("all checks passed\n");
     return 0;
