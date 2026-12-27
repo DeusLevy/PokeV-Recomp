@@ -1455,6 +1455,9 @@ void kernel_reset(void) {
     memset(handles, 0, sizeof handles);
     nregions = 0;
     drv_lo = drv_hi = 0;  // (vk_exec_reset gave the pool back)
+    phys_mapped = 0;
+    guard_lo = guard_hi = 0;
+    kernel_guard_hit = 0;
     heap_size = 0;
     tls_next = TLS_BASE;
     next_thread_id = 0x50;
