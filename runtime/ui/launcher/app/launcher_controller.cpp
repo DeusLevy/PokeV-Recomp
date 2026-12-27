@@ -410,6 +410,53 @@ void LauncherController::request_choose_folder() {
     if (hooks_.open_folder_picker) hooks_.open_folder_picker();
 }
 
+void LauncherController::request_choose_game_folder(GameSlot slot) {
+    if (is_exclusive_action_blocked()) return;
+    if (hooks_.open_change_game_folder_picker) {
+        hooks_.open_change_game_folder_picker(slot);
+    } else if (hooks_.open_folder_picker) {
+        hooks_.open_folder_picker();
+    }
+}
+
+bool LauncherController::apply_custom_game_folder(GameSlot slot, const std::string &path) {
+    if (is_exclusive_action_blocked() || path.empty()) return false;
+    if (!hooks_.set_custom_game_folder) return false;
+    std::string msg;
+    const bool ok = hooks_.set_custom_game_folder(slot, path, msg);
+    if (ok) {
+        size_caches_[slot_index(slot)].invalidate();
+        notifications_.push(ToastKind::Success,
+                            std::string(slot_display_name(slot)) + " folder updated",
+                            msg.empty() ? path : msg);
+        refresh_all();
+    } else {
+        notifications_.push(ToastKind::Error, "Could not use selected folder",
+                            msg.empty() ? "Folder does not contain valid game files." : msg);
+    }
+    return ok;
+}
+
+void LauncherController::reset_custom_game_folder(GameSlot slot) {
+    if (is_exclusive_action_blocked() || !hooks_.reset_custom_game_folder) return;
+    hooks_.reset_custom_game_folder(slot);
+    size_caches_[slot_index(slot)].invalidate();
+    notifications_.push(ToastKind::Info,
+                        std::string(slot_display_name(slot)) + " folder reset",
+                        "Using the default installation folder.");
+    refresh_all();
+}
+
+void LauncherController::request_quit() {
+    if (is_exclusive_action_blocked()) {
+        state_.confirm_modal.kind = PendingConfirmKind::QuitLauncher;
+        state_.confirm_modal.target_slot = state_.active_game;
+        state_.confirm_modal.open_requested = true;
+        return;
+    }
+    state_.quit_requested = true;
+}
+
 bool LauncherController::request_setup(GameSlot slot) {
     if (is_exclusive_action_blocked() || state_.setup_source_dir.empty() || !build_workflow_) {
         return false;
@@ -634,6 +681,10 @@ void LauncherController::confirm_pending_modal() {
 
     if (kind == PendingConfirmKind::InstallUpdate) {
         if (updater_) updater_->start_install();
+        return;
+    }
+    if (kind == PendingConfirmKind::QuitLauncher) {
+        state_.quit_requested = true;
         return;
     }
 

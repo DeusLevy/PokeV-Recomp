@@ -314,6 +314,14 @@ void settings_load(void) {
                                    : !strcmp(val, "scarlet") ? ACTIVE_GAME_SCARLET : ACTIVE_GAME_AUTO;
             continue;
         }
+        if (!strcmp(key, "game_dir_violet")) {
+            snprintf(g_settings.game_dir_violet, sizeof g_settings.game_dir_violet, "%s", val);
+            continue;
+        }
+        if (!strcmp(key, "game_dir_scarlet")) {
+            snprintf(g_settings.game_dir_scarlet, sizeof g_settings.game_dir_scarlet, "%s", val);
+            continue;
+        }
         if (fields != 2) continue;
         if (!strcmp(key, "aspect")) g_settings.aspect = !strcmp(val, "original") ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
         else if (!strcmp(key, "fullscreen")) g_settings.fullscreen = atoi(val) != 0;
@@ -623,6 +631,8 @@ void settings_save(void) {
     fprintf(f, "launcher_language = %s\n", ui_lang[g_settings.ui_lang <= UI_LANG_ES ? g_settings.ui_lang : 0]);
     static const char *const active_game[] = {"auto", "violet", "scarlet"};
     fprintf(f, "active_game = %s\n", active_game[g_settings.active_game <= ACTIVE_GAME_SCARLET ? g_settings.active_game : 0]);
+    if (g_settings.game_dir_violet[0]) fprintf(f, "game_dir_violet = %s\n", g_settings.game_dir_violet);
+    if (g_settings.game_dir_scarlet[0]) fprintf(f, "game_dir_scarlet = %s\n", g_settings.game_dir_scarlet);
     fprintf(f, "mods_order = %s\nmods_off = %s\nmods_violet_off = %s\nmods_scarlet_off = %s\n",
             g_settings.mods_order, g_settings.mods_off, g_settings.mods_violet_off, g_settings.mods_scarlet_off);
     fprintf(f, "net_enabled = %d\nnet_redirect_host = %s\nnet_ca_file = %s\n",

@@ -496,7 +496,8 @@ int main(int argc, char **argv) {
         } else {
             settings_load();
             const char *slot = game_identity_active_slot(g_settings.active_game, cli_game_slot);
-            game_identity_resolve_dir(slot, resolved_root, sizeof resolved_root);
+            const char *custom_dir = !strcmp(slot, "scarlet") ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
+            game_identity_resolve_dir_custom(slot, custom_dir, resolved_root, sizeof resolved_root);
             root = resolved_root;
         }
     }

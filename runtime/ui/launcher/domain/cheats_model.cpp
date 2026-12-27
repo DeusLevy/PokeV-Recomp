@@ -30,7 +30,7 @@ std::vector<CheatEntry> default_cheat_catalog() {
          "Set Gold Bottle Cap quantity for Hyper Training (1-999).",
          "Define a quantidade de Gold Bottle Caps para Hyper Training (1-999).",
          true, 99, 999, true, 99, false, false, false},
-        {"rare_candy", CHEAT_CAT_TRAINING, "Rare Candies", "Rare Candies",
+        {"rare_candy", CHEAT_CAT_ITEMS, "Rare Candies", "Rare Candies",
          "Set Rare Candy quantity in your Items pocket (1-999).",
          "Define a quantidade de Rare Candies na mochila (1-999).",
          true, 99, 999, true, 99, false, false, false},
@@ -54,11 +54,11 @@ std::vector<CheatEntry> default_cheat_catalog() {
          "Set Exp. Candy XL quantity in your Items pocket (1-999); replaces the current amount, not added to it.",
          "Define a quantidade de Exp. Candy XL na mochila (1-999); substitui a quantidade atual, n\xc3\xa3o soma.",
          true, 99, 999, true, 99, false, false, false},
-        {"ability_capsule", CHEAT_CAT_TRAINING, "Ability Capsules", "C\xc3\xa1psulas de Habilidade",
+        {"ability_capsule", CHEAT_CAT_ITEMS, "Ability Capsules", "C\xc3\xa1psulas de Habilidade",
          "Set Ability Capsule quantity to switch standard abilities (1-999).",
          "Define a quantidade de Ability Capsules para trocar habilidades padr\xc3\xa3o (1-999).",
          true, 99, 999, true, 99, false, false, false},
-        {"ability_patch", CHEAT_CAT_TRAINING, "Ability Patches", "Patches de Habilidade",
+        {"ability_patch", CHEAT_CAT_ITEMS, "Ability Patches", "Patches de Habilidade",
          "Set Ability Patch quantity to switch Hidden Abilities (1-999).",
          "Define a quantidade de Ability Patches para trocar habilidades ocultas (1-999).",
          true, 99, 999, true, 99, false, false, false},
@@ -77,9 +77,14 @@ std::vector<CheatEntry> default_cheat_catalog() {
          "natureza, habilidade e tamanho s\xc3\xa3o os da vers\xc3\xa3o shiny. N\xc3\xa3o vale para raids de evento ou pretas.",
          false, 0, 0, true, 0, false, false, true},
         // Trade evolutions by level: g_settings.sv_trade_evo_level (runtime/hle/sv_cheats.c), also in F1 > Cheats.
-        {"trade_evolution", CHEAT_CAT_TRAINING, "Trade evolutions by level", "Evoluções por troca por nível",
+        {"trade_evolution", CHEAT_CAT_GAMEPLAY, "Trade evolutions by level", "Evoluções por troca por nível",
          "Pokémon that evolve by trade evolve on level up instead; those that need an item must still be holding it.",
          "Pokémon que evoluem por troca passam a evoluir ao subir de nível; os que precisam de um item ainda têm que segurá-lo.",
+         false, 0, 0, true, 0, false, false, true},
+        // IV Judge with numbers: g_settings.sv_iv_judge (runtime/hle/sv_iv_judge.c), also in F1 > Cheats.
+        {"iv_judge", CHEAT_CAT_GAMEPLAY, "Judge with numbers", "Avaliação com números",
+         "Unlocks the Boxes' Judge from the start and shows exact IV numbers (0-31) instead of words.",
+         "Libera o Judge nas Boxes desde o início e mostra os números exatos dos IVs (0-31) no lugar das palavras.",
          false, 0, 0, true, 0, false, false, true},
     };
 }
@@ -92,6 +97,7 @@ int cheat_icon_item(const std::string &id) {
         {"all_tms", 329},            // (TM002's disc: any has the same shape)
         {"tera_raid_shiny", 1833},   // (the Tera Orb)
         {"trade_evolution", 233},    // (Metal Coat, of Onix's and Scyther's trades: the game has no Linking Cord)
+        {"iv_judge", 795},           // (Bottle Cap: IV training / judging)
     };
     for (const auto &e : icons)
         if (id == e.id) return e.item;

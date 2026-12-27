@@ -170,6 +170,8 @@ typedef struct {
     int sv_shiny_rate_scarlet;  // Per-game wild shiny multiplier for Pokémon Scarlet (default 64, 1..4096)
     int ui_lang;      // UI_LANG_*: the start screen's language (runtime/ui/launcher.mm); auto = the system's
     int active_game;  // ACTIVE_GAME_*: selected game in the launcher (auto / violet / scarlet)
+    char game_dir_violet[512];   // optional custom folder for Pokémon Violet (empty = default extracted/ or games/violet)
+    char game_dir_scarlet[512];  // optional custom folder for Pokémon Scarlet (empty = default games/scarlet)
     // mods/ folders (runtime/services/fs.c layers them): '|' between names. order: first wins where two replace the
     // same file (folders not listed come after, by name); off: not loaded. Edited on the start screen's Mods page.
     char mods_order[1024];

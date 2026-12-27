@@ -74,6 +74,7 @@ struct GameInstallation {
     int dlc_count = 0;
     bool build_cache_present = false;
     bool build_resumable = false;
+    bool custom_dir = false;         // true when install_dir comes from user-selected custom folder
 };
 
 }  // namespace launcher

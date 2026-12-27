@@ -451,6 +451,7 @@ void render_cheats_subtab(LauncherController &ctrl, const ui_design::FontSet &fo
             UI_TR("Training", "Treino"),
             UI_TR("TMs", "TMs"),
             UI_TR("Shiny Cheats", "Cheats de Shiny"),
+            UI_TR("Gameplay", "Jogabilidade"),
         };
         ui::subtab_bar("##cheat_cats", cats, N_CHEAT_CATS, &active_cat, cheat_slot == GameSlot::Scarlet);
 
@@ -488,10 +489,76 @@ void render_cheats_subtab(LauncherController &ctrl, const ui_design::FontSet &fo
 
     // Cheat entries list
     if (ui::card_begin("##tools_cheats_list", ImVec2(0.0f, 0.0f), std::nullopt, ImGuiWindowFlags_NoScrollbar)) {
+        static bool exp_candies_expanded = false;
+        const bool force_expand_candies = (search_buf[0] != '\0');
+        const bool candies_open = exp_candies_expanded || force_expand_candies;
+        bool drew_candies_header = false;
+        int matching_candies = 0;
+        for (const auto &ce : catalog) {
+            if (std::strncmp(ce.id, "exp_candy_", 10) == 0 && cheat_matches_localized(ce, active_cat, search_buf)) {
+                matching_candies++;
+            }
+        }
+
         int shown = 0;
         for (size_t i = 0; i < catalog.size(); i++) {
             CheatEntry &c = catalog[i];
             if (!cheat_matches_localized(c, active_cat, search_buf)) continue;
+            const bool is_exp_candy = (std::strncmp(c.id, "exp_candy_", 10) == 0);
+            if (is_exp_candy) {
+                if (!drew_candies_header) {
+                    drew_candies_header = true;
+                    shown++;
+                    ImVec2 hp = ImGui::GetCursorScreenPos();
+                    const float rw = ImGui::GetContentRegionAvail().x;
+                    const float hh = ui_design::sc(62.0f);
+                    const float rad_md = ui_design::sc(ui_design::RAD_MD);
+                    const ImVec2 hb(hp.x + rw, hp.y + hh);
+                    const bool clicked = ui_invisible_button("##cheat_exp_candies_hdr", ImVec2(rw, hh), ImGuiButtonFlags_EnableNav);
+                    const bool hov = ImGui::IsItemHovered();
+                    const bool foc = ImGui::IsItemFocused();
+                    ImDrawList *dl = ImGui::GetWindowDrawList();
+                    const ImVec4 slot_acc = ui_design::game_accent(cheat_slot == GameSlot::Scarlet);
+                    dl->AddRectFilled(hp, hb, ui_design::to_u32(hov ? t.surface_hover : t.bg_sidebar), rad_md);
+                    dl->AddRect(hp, hb, ui_design::to_u32(candies_open ? ui_design::with_alpha(slot_acc, 0.42f) : t.border_subtle), rad_md, 0, 1.0f);
+                    if (foc) ui::draw_focus_ring(dl, hp, hb, rad_md);
+                    const float icon_sz = ui_design::sc(38.0f);
+                    const ImVec2 ia(hp.x + ui_design::sc(14.0f), hp.y + (hh - icon_sz) * 0.5f);
+                    const ImVec2 ib(ia.x + icon_sz, ia.y + icon_sz);
+                    const uint64_t tex = cb.lookup_item_icon ? cb.lookup_item_icon(1128) : 0;
+                    if (tex) {
+                        dl->AddImage(static_cast<ImTextureID>(tex), ia, ib);
+                    } else {
+                        dl->AddRectFilled(ia, ib, ui_design::to_u32(t.surface_2), ui_design::sc(ui_design::RAD_SM));
+                        ui_design::draw_icon(dl, ui_design::Icon::Enhancements,
+                                             ImVec2((ia.x + ib.x) * 0.5f, (ia.y + ib.y) * 0.5f),
+                                             ui_design::sc(18.0f), ui_design::to_u32(t.text_muted));
+                    }
+                    const float tx = hp.x + ui_design::sc(14.0f) + icon_sz + ui_design::sc(12.0f);
+                    const float tx_max = hb.x - ui_design::sc(44.0f);
+                    dl->PushClipRect(ImVec2(tx, hp.y), ImVec2(std::max(tx + ui_design::sc(60.0f), tx_max), hb.y), true);
+                    ImFont *bf = fonts.body_bold ? fonts.body_bold : ImGui::GetFont();
+                    const float bfsz = bf->FontSize * ImGui::GetIO().FontGlobalScale;
+                    char hdr_title[96];
+                    std::snprintf(hdr_title, sizeof hdr_title,
+                                  UI_TR("Exp. Candies (XS / S / M / L / XL) · %d", "Exp. Candies (XS / S / M / L / XL) · %d"),
+                                  matching_candies);
+                    dl->AddText(bf, bfsz, ImVec2(tx, hp.y + ui_design::sc(10.0f)), ui_design::to_u32(t.text_primary), hdr_title);
+                    ImFont *cf = fonts.caption ? fonts.caption : ImGui::GetFont();
+                    const float cfsz = cf->FontSize * ImGui::GetIO().FontGlobalScale;
+                    dl->AddText(cf, cfsz, ImVec2(tx, hp.y + ui_design::sc(34.0f)), ui_design::to_u32(t.text_muted),
+                                candies_open ? UI_TR("Click to collapse individual Exp. Candies.", "Clique para recolher os Exp. Candies.")
+                                             : UI_TR("Click to expand XS, S, M, L and XL Exp. Candies.", "Clique para expandir os Exp. Candies XS, S, M, L e XL."));
+                    dl->PopClipRect();
+                    ui_design::draw_icon(dl, candies_open ? ui_design::Icon::ChevUp : ui_design::Icon::ChevDown,
+                                         ImVec2(hb.x - ui_design::sc(22.0f), hp.y + hh * 0.5f),
+                                         ui_design::sc(14.0f), ui_design::to_u32(hov ? t.text_primary : t.text_secondary));
+                    if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                    if (clicked && !force_expand_candies) exp_candies_expanded = !exp_candies_expanded;
+                    ImGui::Dummy(ImVec2(1.0f, ui_design::sc(ui_design::SP_2)));
+                }
+                if (!candies_open) continue;
+            }
             shown++;
             ImGui::PushID(static_cast<int>(i));
 
@@ -556,13 +623,26 @@ void render_cheats_subtab(LauncherController &ctrl, const ui_design::FontSet &fo
 
             // Under the text instead of beside it where they would leave it no room (narrow window or 175-200% scale)
             // (text_off: the text's left margin, after the icon)
+            const bool is_trade_evo = (std::strcmp(c.id, "trade_evolution") == 0);
+            static bool trade_guide_open = false;
+
             const float icon_sz = ui_design::sc(44.0f);
             const float text_off = ui_design::sc(14.0f) + icon_sz + ui_design::sc(12.0f);
             const float text_need = ui_design::sc(178.0f);
             const bool stacked = rw - right_w - text_off < text_need;
-            const float rh = stacked ? ui_design::sc(108.0f) : ui_design::sc(72.0f);
+            const float base_rh = stacked ? ui_design::sc(108.0f) : ui_design::sc(72.0f);
+            // For trade_evolution, reserve space inside the card for the guide toggle + optional National Dex table.
+            const float guide_btn_h = ui_design::sc(26.0f);
+            const float guide_row_h = ui_design::sc(20.0f);
+            const bool guide_two_col = (rw >= ui_design::sc(620.0f));
+            const float guide_body_h = trade_guide_open
+                                           ? (ui_design::sc(44.0f) + (guide_two_col ? 8.0f : 15.0f) * guide_row_h + ui_design::sc(16.0f))
+                                           : 0.0f;
+            const float rh = is_trade_evo
+                                 ? (base_rh + ui_design::sc(6.0f) + guide_btn_h + ui_design::sc(8.0f) + guide_body_h)
+                                 : base_rh;
             const ImVec2 b(pos.x + rw, pos.y + rh);
-            const float ctrl_cy = stacked ? b.y - ui_design::sc(26.0f) : pos.y + rh * 0.5f;
+            const float ctrl_cy = stacked ? (pos.y + base_rh - ui_design::sc(26.0f)) : (pos.y + base_rh * 0.5f);
             const float badge_y = ctrl_cy - badge_h * 0.5f;
             const float tog_y = ctrl_cy - tog_h * 0.5f;
             const float btn_y = ctrl_cy - btn_h * 0.5f;
@@ -714,6 +794,77 @@ void render_cheats_subtab(LauncherController &ctrl, const ui_design::FontSet &fo
                 }
             }
 
+            if (is_trade_evo) {
+                const float gx = pos.x + ui_design::sc(14.0f);
+                const float gw = std::max(ui_design::sc(120.0f), rw - ui_design::sc(28.0f));
+                const float gy = pos.y + base_rh + ui_design::sc(2.0f);
+                dl->AddLine(ImVec2(gx, gy - ui_design::sc(2.0f)), ImVec2(gx + gw, gy - ui_design::sc(2.0f)),
+                            ui_design::to_u32(t.border_subtle), 1.0f);
+                ImGui::SetCursorScreenPos(ImVec2(gx, gy + ui_design::sc(4.0f)));
+                const char *guide_lbl = trade_guide_open
+                                            ? UI_TR("Hide evolution guide", "Ocultar guia de evoluções")
+                                            : UI_TR("How it works & evolution list (National Dex order)", "Como funciona e lista de evoluções (ordem National Dex)");
+                if (ui::button("##trade_evo_guide_btn", guide_lbl, ui::ButtonVariant::Ghost, true,
+                               trade_guide_open ? ui_design::Icon::ChevUp : ui_design::Icon::ChevDown,
+                               0.0f, guide_btn_h)) {
+                    trade_guide_open = !trade_guide_open;
+                }
+                if (trade_guide_open) {
+                    const float body_y = gy + ui_design::sc(4.0f) + guide_btn_h + ui_design::sc(6.0f);
+                    const char *how = UI_TR("Level up the Pokémon at or above the level listed (battle or Rare/Exp. Candy). When an item is listed, it must be holding that item.",
+                                            "Suba o Pokémon de nível no nível listado ou acima (batalha ou Rare/Exp. Candy). Quando houver item listado, ele precisa estar segurando esse item.");
+                    dl->AddText(cf, cfsz, ImVec2(gx, body_y), ui_design::to_u32(t.text_secondary), how, nullptr, gw);
+
+                    // All 15 entries (16 rules including Alolan Graveler) strictly ordered by National Dex number.
+                    static const struct {
+                        const char *dex;
+                        const char *evo;
+                        int lvl;
+                        const char *item;
+                    } kRows[15] = {
+                        {"#061", "Poliwhirl -> Politoed",        37, "King's Rock"},
+                        {"#075", "Graveler (Kanto/Alola) -> Golem", 36, nullptr},
+                        {"#079", "Slowpoke -> Slowking",         37, "King's Rock"},
+                        {"#093", "Haunter -> Gengar",            36, nullptr},
+                        {"#112", "Rhydon -> Rhyperior",          48, "Protector"},
+                        {"#117", "Seadra -> Kingdra",            40, "Dragon Scale"},
+                        {"#123", "Scyther -> Scizor",            35, "Metal Coat"},
+                        {"#125", "Electabuzz -> Electivire",     40, "Electirizer"},
+                        {"#126", "Magmar -> Magmortar",          40, "Magmarizer"},
+                        {"#137", "Porygon -> Porygon2",          20, "Up-Grade"},
+                        {"#233", "Porygon2 -> Porygon-Z",        32, "Dubious Disc"},
+                        {"#349", "Feebas -> Milotic",            32, "Prism Scale"},
+                        {"#356", "Dusclops -> Dusknoir",         42, "Reaper Cloth"},
+                        {"#533", "Gurdurr -> Conkeldurr",        36, nullptr},
+                        {"#708", "Phantump -> Trevenant",        32, nullptr},
+                    };
+                    const float tbl_y0 = body_y + ui_design::sc(36.0f);
+                    const float col_gap_g = ui_design::sc(18.0f);
+                    const float col_w = guide_two_col ? (gw - col_gap_g) * 0.5f : gw;
+                    const int per_col = guide_two_col ? 8 : 15;
+                    for (int ri = 0; ri < 15; ri++) {
+                        const int col_idx = guide_two_col ? (ri / per_col) : 0;
+                        const int row_idx = guide_two_col ? (ri % per_col) : ri;
+                        const float rx = gx + col_idx * (col_w + col_gap_g);
+                        const float ry = tbl_y0 + row_idx * guide_row_h;
+                        char req[64];
+                        if (kRows[ri].item) {
+                            std::snprintf(req, sizeof req, "%s %d + %s", UI_TR("Lv.", "Nv."), kRows[ri].lvl, kRows[ri].item);
+                        } else {
+                            std::snprintf(req, sizeof req, "%s %d", UI_TR("Lv.", "Nv."), kRows[ri].lvl);
+                        }
+                        const ImVec2 req_sz = cf->CalcTextSizeA(cfsz, FLT_MAX, 0.0f, req);
+                        const float req_x = rx + col_w - req_sz.x;
+                        dl->PushClipRect(ImVec2(rx, ry), ImVec2(std::max(rx + ui_design::sc(40.0f), req_x - ui_design::sc(6.0f)), ry + guide_row_h), true);
+                        dl->AddText(cf, cfsz, ImVec2(rx, ry + ui_design::sc(2.0f)), ui_design::to_u32(t.text_muted), kRows[ri].dex);
+                        dl->AddText(cf, cfsz, ImVec2(rx + ui_design::sc(36.0f), ry + ui_design::sc(2.0f)), ui_design::to_u32(t.text_primary), kRows[ri].evo);
+                        dl->PopClipRect();
+                        dl->AddText(cf, cfsz, ImVec2(req_x, ry + ui_design::sc(2.0f)),
+                                    ui_design::to_u32(kRows[ri].item ? slot_acc : t.status_success), req);
+                    }
+                }
+            }
+
             ImGui::SetCursorScreenPos(ImVec2(pos.x, b.y + ui_design::sc(ui_design::SP_2)));
             ImGui::Dummy(ImVec2(1.0f, 0.0f));
             ImGui::PopID();
@@ -757,6 +908,42 @@ void render_battle_tower_subtab(const ui_design::FontSet &fonts, bool is_scarlet
         ImFont *f_body = fonts.body ? fonts.body : ImGui::GetFont();
         ImFont *f_h2 = fonts.h2 ? fonts.h2 : f_body;
         menu_draw_category_content(13, scale, f_body, f_h2);
+        ImGui::EndChild();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
+    }
+    ui::card_end();
+}
+
+// ========================================================================= 3b. Link Play
+void render_link_play_subtab(const ui_design::FontSet &fonts, bool is_scarlet) {
+    const auto &t = ui_design::tokens();
+    if (ui::card_begin("##tools_linkplay_card", ImVec2(0.0f, 0.0f), ui_design::game_accent(is_scarlet), ImGuiWindowFlags_NoScrollbar)) {
+        if (fonts.h2) ImGui::PushFont(fonts.h2);
+        ImGui::TextColored(t.text_primary, "%s", UI_TR("Link Play", "Link Play"));
+        if (fonts.h2) ImGui::PopFont();
+        ImGui::SameLine(0.0f, ui_design::sc(ui_design::SP_2));
+        ui::badge(UI_TR("F1 menu sync", "Sinc. menu F1"), ui::SemanticTone::Info);
+
+        ImGui::Spacing();
+        if (fonts.caption) ImGui::PushFont(fonts.caption);
+        ImGui::TextColored(t.text_muted, "%s",
+                           UI_TR("Shared with Settings and the in-game F1 menu · saved automatically",
+                                 "Compartilhado com Configurações e o menu F1 do jogo · salvo automaticamente"));
+        if (fonts.caption) ImGui::PopFont();
+        ui::divider(ui_design::SP_3);
+
+        // Single-source-of-truth Link Play panel (tab_linkplay in menu.mm, category 12)
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, t.bg_sidebar);
+        ImGui::PushStyleColor(ImGuiCol_Border, t.border_subtle);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ui_design::sc(ui_design::RAD_MD));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui_design::sc(ui_design::SP_4), ui_design::sc(ui_design::SP_4)));
+        ImGui::BeginChild("##tools_linkplay_body", ImVec2(0.0f, ui_design::sc(520.0f)), ImGuiChildFlags_Borders,
+                          ImGuiWindowFlags_NavFlattened);
+        const float scale = 1.0f;
+        ImFont *f_body = fonts.body ? fonts.body : ImGui::GetFont();
+        ImFont *f_h2 = fonts.h2 ? fonts.h2 : f_body;
+        menu_draw_category_content(12, scale, f_body, f_h2);
         ImGui::EndChild();
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(2);
@@ -1152,23 +1339,25 @@ void render_tools_view(LauncherController &ctrl, const ui_design::FontSet &fonts
     if (fonts.h1) ImGui::PopFont();
     ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_2)));
 
-    const char *subtabs[5] = {
+    const char *subtabs[6] = {
         UI_TR("Mods", "Mods"),
         UI_TR("Cheats", "Cheats"),
         UI_TR("Battle Tower", "Torre de Batalha"),
         UI_TR("HD Textures", "Texturas HD"),
         UI_TR("Nuzlocke", "Nuzlocke"),
+        UI_TR("Link Play", "Link Play"),
     };
-    const ui_design::Icon subtab_icons[5] = {
+    const ui_design::Icon subtab_icons[6] = {
         ui_design::Icon::Layers,
         ui_design::Icon::Enhancements,
         ui_design::Icon::Games,
         ui_design::Icon::Folder,
         ui_design::Icon::Warning,
+        ui_design::Icon::Globe,
     };
     int cur_tab = static_cast<int>(st.tools_tab);
-    if (cur_tab < 0 || cur_tab > 4) cur_tab = 0;
-    if (ui::subtab_bar("##tools_native_subtabs", subtabs, 5, &cur_tab, is_scarlet, subtab_icons)) {
+    if (cur_tab < 0 || cur_tab > 5) cur_tab = 0;
+    if (ui::subtab_bar("##tools_native_subtabs", subtabs, 6, &cur_tab, is_scarlet, subtab_icons)) {
         ctrl.set_tools_subtab(static_cast<ToolsSubTab>(cur_tab));
     }
     ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_4)));
@@ -1188,6 +1377,9 @@ void render_tools_view(LauncherController &ctrl, const ui_design::FontSet &fonts
             break;
         case ToolsSubTab::Nuzlocke:
             render_nuzlocke_subtab(ctrl, fonts, cb);
+            break;
+        case ToolsSubTab::LinkPlay:
+            render_link_play_subtab(fonts, is_scarlet);
             break;
     }
 }

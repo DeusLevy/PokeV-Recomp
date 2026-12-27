@@ -139,7 +139,7 @@ const char *section_content_id(NavSection sec) {
 }
 
 void render_language_switcher(LauncherController &ctrl, bool collapsed, bool is_scarlet,
-                              const ui_design::FontSet &fonts) {
+                              const ui_design::FontSet &fonts, float btn_h) {
     const auto &t = ui_design::tokens();
     int cur = ctrl.state().ui_lang;
     if (cur == UI_LANG_AUTO) cur = settings_ui_language();
@@ -160,7 +160,7 @@ void render_language_switcher(LauncherController &ctrl, bool collapsed, bool is_
     }
 
     const float w = ImGui::GetContentRegionAvail().x;
-    const float h = ui_design::sc(34.0f);
+    const float h = btn_h;
     const float rad_md = ui_design::sc(ui_design::RAD_MD);
     const float rad_sm = ui_design::sc(ui_design::RAD_SM);
     ImVec2 pos = ImGui::GetCursorScreenPos();
@@ -334,6 +334,7 @@ void render_confirm_modal_host(LauncherController &ctrl) {
                          : (cm.kind == PendingConfirmKind::RestoreBackup)   ? "##shell_confirm_restore"
                          : (cm.kind == PendingConfirmKind::NewGame)         ? "##shell_confirm_new_game"
                          : (cm.kind == PendingConfirmKind::InstallUpdate)   ? "##shell_confirm_install_update"
+                         : (cm.kind == PendingConfirmKind::QuitLauncher)    ? "##shell_confirm_quit_launcher"
                                                                             : "##shell_confirm_clear_cache";
     const bool just_opened = cm.open_requested;
     if (cm.open_requested) {
@@ -412,6 +413,13 @@ void render_confirm_modal_host(LauncherController &ctrl) {
                                 UI_TR("Cancel", "Cancelar"), false,
                                 UI_TR("Saves, settings, mods and compiled game data are never modified.",
                                       "Saves, configurações, mods e dados compilados do jogo nunca são modificados."));
+    } else if (cm.kind == PendingConfirmKind::QuitLauncher) {
+        res = ui::confirm_modal(popup_id,
+                                UI_TR("Close launcher?", "Fechar o launcher?"),
+                                UI_TR("A background operation (build or save task) is still running. Closing now will cancel it.",
+                                      "Uma operação em segundo plano (compilação ou save) ainda está em andamento. Fechar agora vai cancelá-la."),
+                                UI_TR("Close", "Fechar"),
+                                UI_TR("Cancel", "Cancelar"), true);
     }
 
     if (res == ui::ConfirmResult::Confirmed) {
@@ -566,11 +574,13 @@ void render_app_shell(LauncherController &ctrl, const ui_design::FontSet &fonts,
                  "Atualizações", "##nav_updates"},
             };
 
-            // Compact vertical spacing keeps the footer language dropdown unclipped on short viewports.
-            const float footer_y = main_h - ui_design::sc(short_rail ? 42.0f : 48.0f);
+            // Compact vertical spacing keeps the footer language dropdown + exit button unclipped on short viewports.
+            const float footer_btn_h = ui_design::sc(short_rail ? 24.0f : 34.0f);
+            const float footer_gap = ui_design::sc(short_rail ? 4.0f : 6.0f);
+            const float footer_y = main_h - (footer_btn_h * 2.0f + footer_gap + ui_design::sc(short_rail ? 8.0f : 14.0f));
             const float row_gap = ui_design::sc(short_rail ? 2.0f : 4.0f);
             const float nav_h = footer_y - ImGui::GetCursorPosY() - ui_design::sc(4.0f);
-            const float row_h = std::clamp(std::floor(nav_h / 7.0f - row_gap), ui_design::sc(26.0f), ui_design::sc(38.0f));
+            const float row_h = std::clamp(std::floor(nav_h / 7.0f - row_gap), ui_design::sc(short_rail ? 21.0f : 26.0f), ui_design::sc(38.0f));
             // (shorter still: the sections scroll, above a language selector that stays put)
             const bool nav_scrolls = (row_h + row_gap) * 7.0f - row_gap > nav_h + 1.0f;
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, row_gap));
@@ -590,11 +600,42 @@ void render_app_shell(LauncherController &ctrl, const ui_design::FontSet &fonts,
             if (nav_scrolls) ImGui::EndChild();
             ImGui::PopStyleVar();
 
-            // Bottom-left Language Switcher (Globe icon + compact dropdown)
+            // Bottom-left Language Switcher + Controller-friendly Exit button
             if (ImGui::GetCursorPosY() < footer_y) {
                 ImGui::SetCursorPosY(footer_y);
             }
-            render_language_switcher(ctrl, collapsed, is_scarlet, fonts);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, footer_gap));
+            render_language_switcher(ctrl, collapsed, is_scarlet, fonts, footer_btn_h);
+            {
+                const float ew = ImGui::GetContentRegionAvail().x;
+                const float rad_md = ui_design::sc(ui_design::RAD_MD);
+                const ImVec2 ep = ImGui::GetCursorScreenPos();
+                const ImVec2 eb(ep.x + ew, ep.y + footer_btn_h);
+                const bool clicked = ui_invisible_button("##rail_exit_btn", ImVec2(ew, footer_btn_h), ImGuiButtonFlags_EnableNav);
+                const bool hov = ImGui::IsItemHovered();
+                const bool foc = ImGui::IsItemFocused();
+                const ImVec4 bg = hov ? ui_design::with_alpha(t.status_danger, 0.16f) : t.surface_2;
+                const ImVec4 bdr = hov ? ui_design::with_alpha(t.status_danger, 0.55f) : t.border_subtle;
+                sdl->AddRectFilled(ep, eb, ui_design::to_u32(bg), rad_md);
+                sdl->AddRect(ep, eb, ui_design::to_u32(bdr), rad_md, 0, 1.0f);
+                if (foc) ui::draw_focus_ring(sdl, ep, eb, rad_md);
+                const float ecy = ep.y + footer_btn_h * 0.5f;
+                const ImU32 ic_col = ui_design::to_u32(hov ? t.status_danger : t.text_secondary);
+                const char *exit_lbl = UI_TR("Exit", "Sair");
+                if (collapsed) {
+                    ui_design::draw_icon(sdl, ui_design::Icon::Close, ImVec2(ep.x + ew * 0.5f, ecy), ui_design::sc(15.0f), ic_col);
+                    if (hov) ImGui::SetTooltip("%s", exit_lbl);
+                } else {
+                    ui_design::draw_icon(sdl, ui_design::Icon::Close, ImVec2(ep.x + ui_design::sc(18.0f), ecy), ui_design::sc(14.0f), ic_col);
+                    ImFont *ef = fonts.caption ? fonts.caption : ImGui::GetFont();
+                    const float efsz = ef->FontSize * ImGui::GetIO().FontGlobalScale;
+                    const ImVec2 tsz = ef->CalcTextSizeA(efsz, FLT_MAX, 0.0f, exit_lbl);
+                    sdl->AddText(ef, efsz, ImVec2(ep.x + ui_design::sc(34.0f), ecy - tsz.y * 0.5f),
+                                 ui_design::to_u32(hov ? t.status_danger : t.text_primary), exit_lbl);
+                }
+                if (clicked) ctrl.request_quit();
+            }
+            ImGui::PopStyleVar();
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();

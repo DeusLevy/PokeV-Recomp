@@ -804,24 +804,26 @@ static void test_uat_navigation_and_isolation(const fs::path &tmp) {
         assert(std::fabs((nr.max.y - nr.min.y) - (lr.max.y - lr.min.y)) < 0.5f);
         assert(nr.max.x < lr.min.x);
         assert(lr.max.x < vp.x);
-        // Verify the real 4-column ##pk_row1 ImGuiTable was created & stretched properly
+        // Verify the real 5-column ##pk_row1 ImGuiTable was created & stretched properly
         bool found_pk_row1 = false;
         for (int ti = 0; ti < GImGui->Tables.GetBufSize(); ti++) {
             ImGuiTable *tbl = GImGui->Tables.GetByIndex(ti);
-            if (!tbl || tbl->ColumnsCount != 4 || !tbl->OuterWindow || !tbl->OuterWindow->Name) continue;
+            if (!tbl || tbl->ColumnsCount != 5 || !tbl->OuterWindow || !tbl->OuterWindow->Name) continue;
             if (std::strstr(tbl->OuterWindow->Name, "##pk_form_scroll")) {
                 found_pk_row1 = true;
                 assert(tbl->Columns[0].WidthGiven > 80.0f);   // Nickname stretched
-                assert(tbl->Columns[1].WidthGiven > 80.0f);   // Held item stretched
+                assert(tbl->Columns[1].WidthGiven >= 30.0f);  // Gender fixed
+                assert(tbl->Columns[2].WidthGiven > 80.0f);   // Held item stretched
                 assert(tbl->Columns[2].WidthGiven >= 72.0f);  // Level fixed
                 assert(tbl->Columns[3].WidthGiven >= 52.0f);  // Shiny fixed
                 assert(tbl->OuterRect.Max.x <= vp.x);
             }
         }
         assert(found_pk_row1);
-        // Verify separate 6-column IV row (##iv0..##iv5) stays aligned on one baseline and within viewport
+        // Verify vertical IV column (##iv0..##iv5) inside Stats, IVs & EVs stays aligned on one X axis and within viewport
         assert(g_recorded_inputs["##iv0"].seen && g_recorded_inputs["##iv5"].seen);
-        assert(std::fabs(g_recorded_inputs["##iv0"].min.y - g_recorded_inputs["##iv5"].min.y) < 0.5f);
+        assert(std::fabs(g_recorded_inputs["##iv0"].min.x - g_recorded_inputs["##iv5"].min.x) < 0.5f);
+        assert(g_recorded_inputs["##iv0"].min.y < g_recorded_inputs["##iv5"].min.y);
         assert(g_recorded_inputs["##iv5"].max.x < vp.x);
     }
     // Rendering the Smogon EV slider must NOT silently round or dirty existing non-multiple-of-4 EVs (101 HP)
@@ -892,7 +894,7 @@ static void test_uat_navigation_and_isolation(const fs::path &tmp) {
         const bool collapsed = w < ui_design::SIDEBAR_COLLAPSE_BREAKPOINT;
         const float sb_w = collapsed ? ui_design::SIDEBAR_COLLAPSED_WIDTH : ui_design::SIDEBAR_WIDTH;
         const float main_h = h - ui_design::STATUS_BAR_HEIGHT;
-        click_at(sb_w * 0.5f, main_h - 48.0f + 17.0f, w, h);
+        click_at(sb_w * 0.5f, main_h - 88.0f + 17.0f, w, h);
     };
     const struct { int row_idx; int expected_lang; } kPickOrder[4] = {
         {1, UI_LANG_PT},
@@ -978,7 +980,7 @@ static void test_uat_navigation_and_isolation(const fs::path &tmp) {
     const float more_x = cheats_list->Pos.x + cheats_list->Size.x - 20.0f - 16.0f - 16.0f;
     const float less_x = cheats_list->Pos.x + cheats_list->Size.x - 20.0f - 16.0f - 160.0f + 16.0f;
     float higher_row_y = -1.0f;
-    for (float dy = 120.0f; dy <= 240.0f; dy += 20.0f) {
+    for (float dy = 120.0f; dy <= 360.0f; dy += 20.0f) {
         const float cand_y = cheats_list->Pos.y + cheats_list->Size.y - dy;
         click_at(more_x, cand_y, 1600.0f, 900.0f);
         if (rt_rate[0] == 2u) {
