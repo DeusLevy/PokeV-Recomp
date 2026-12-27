@@ -2823,13 +2823,16 @@ static void reveal_folder(const std::string &dir) {
     SDL_OpenURL(url.c_str());
 }
 
+#ifdef _WIN32
+extern "C" bool plat_reveal_file(const char *p);
+#endif
+
 // Open Finder / Explorer with `file_path` highlighted (Windows/macOS) or its containing folder (Linux).
 static void reveal_file(const std::string &file_path) {
     std::string path = file_path;
     bool abs = !path.empty() && (path[0] == '/' || path[0] == '\\' || (path.size() > 1 && path[1] == ':'));
     if (!abs) path = std::string(rt_data_root()) + "/" + path;
 #ifdef _WIN32
-    extern "C" bool plat_reveal_file(const char *p);
     if (plat_reveal_file(path.c_str())) return;
 #elif defined(__APPLE__)
     NSString *ns = [NSString stringWithUTF8String:path.c_str()];
