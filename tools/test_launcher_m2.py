@@ -857,6 +857,58 @@ static void test_stage3e_updates_and_diagnostics(const fs::path &tmp) {
     ctrl.request_open_url("https://github.com/didslima/PokeV-Recomp");
     assert(opened_url == "https://github.com/didslima/PokeV-Recomp");
 
+    // 3b. Latest game log resolution: prefer archived play-*.log over launcher-only play.log and start-*.log
+    {
+        fs::path lroot = fs::temp_directory_path() / "pokev_launcher_log_pick_test";
+        fs::remove_all(lroot);
+        fs::create_directories(lroot / "logs" / "sessions");
+        std::string revealed_file, revealed_dir;
+        LauncherBackendHooks lhooks;
+        lhooks.reveal_file = [&](const std::string &p) { revealed_file = p; };
+        lhooks.reveal_folder = [&](const std::string &d) { revealed_dir = d; };
+        LauncherController lctrl(std::move(lhooks), &upd);
+        lctrl.initialize("v0.29.0", lroot.u8string(), "Vulkan", GameSlot::Scarlet, 0, false);
+
+        // No logs yet -> falls back to reveal_folder(<root>/logs)
+        lctrl.request_open_logs_folder();
+        assert(revealed_file.empty());
+        assert(revealed_dir == (lroot.u8string() + "/logs"));
+
+        // Launcher-only play.log + archived play-*.log + newer start-*.log -> picks newest play-*.log
+        write_bytes(lroot / "logs" / "play.log", "[session] started 2026-12-26 19:28:19\n[vk] swapchain\n");
+        write_bytes(lroot / "logs" / "sessions" / "play-2026-12-26_18-41-11.log",
+                    "[session] game started\nolder_game_line\n");
+        write_bytes(lroot / "logs" / "sessions" / "play-2026-12-26_19-28-16.log",
+                    "[session] game started\nnewest_game_line\n");
+        write_bytes(lroot / "logs" / "sessions" / "start-2026-12-26_19-30-00.log",
+                    "[session] started 2026-12-26 19:30:00\nlauncher_only\n");
+        auto now = fs::file_time_type::clock::now();
+        fs::last_write_time(lroot / "logs" / "sessions" / "play-2026-12-26_18-41-11.log", now - std::chrono::seconds(30));
+        fs::last_write_time(lroot / "logs" / "sessions" / "play-2026-12-26_19-28-16.log", now - std::chrono::seconds(10));
+        fs::last_write_time(lroot / "logs" / "sessions" / "start-2026-12-26_19-30-00.log", now);
+
+        const std::string want_archived = lroot.u8string() + "/logs/sessions/play-2026-12-26_19-28-16.log";
+        assert(lctrl.latest_game_log_path() == want_archived);
+        auto glines = lctrl.read_recent_log_lines(10);
+        assert(glines.size() == 2 && glines[1] == "newest_game_line");
+        revealed_file.clear();
+        revealed_dir.clear();
+        lctrl.request_open_logs_folder();
+        assert(revealed_file == want_archived && revealed_dir.empty());
+
+        // Live play.log with game marker (e.g. after Quit to Start Screen) -> prefers live play.log
+        write_bytes(lroot / "logs" / "play.log", "[session] started\n[session] game started\nlive_game_line\n");
+        const std::string want_live = lroot.u8string() + "/logs/play.log";
+        assert(lctrl.latest_game_log_path() == want_live);
+        auto llines = lctrl.read_recent_log_lines(10);
+        assert(llines.size() == 3 && llines[2] == "live_game_line");
+        revealed_file.clear();
+        lctrl.request_open_logs_folder();
+        assert(revealed_file == want_live);
+
+        fs::remove_all(lroot);
+    }
+
     // 4. Compass plugin preparation gating: blocks Play and game-slot switch until finished
     {
         LauncherBackendHooks phooks;
