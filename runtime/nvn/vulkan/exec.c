@@ -3921,6 +3921,10 @@ uint32_t nvn_window_origin(void);
 // a crash in live_remove when the game freed textures walking into a new area of the city.
 void vk_exec_texture_destroyed(NvnTexture *t) {
     bool rt = false;
+    if (!t->backend) for (int i = 0; i < 9; i++) if ((i < 8 ? st.rt.color[i] : st.rt.depth) == t) {
+        static int nlog;
+        if (nlog++ < 8) LOG("[vk] texture %ux%u fmt %#x freed while bound as target %d, never drawn to: unbound\n", t->width, t->height, t->format, i);
+    }
     for (int i = 0; i < 8; i++) if (st.rt.color[i] == t) st.rt.color[i] = NULL, rt = true;
     if (st.rt.depth == t) st.rt.depth = NULL, rt = true;
     if (rt) st.rt_dirty = true;  // (an open pass keeps its views: they are destroyed once the GPU is done)
@@ -12962,17 +12966,27 @@ void renderer_save_texture_tex(TexBackend *b, const char *path) {
 }
 
 static void exec_list(uint64_t handle, int depth);
+// The game still sets targets whose texture it has finalized (Violet: loading the world, closing a clothing shop's
+// menu). Their NvnTexture is freed memory: clears and draws read and wrote whatever was allocated there since
+static NvnTexture *rt_alive(uint64_t p, int i) {
+    extern bool nvn_texture_exists(NvnTexture *t);
+    NvnTexture *t = (NvnTexture *)(uintptr_t)p;
+    if (!t || nvn_texture_exists(t)) return t;
+    static int nlog;
+    if (nlog++ < 8) LOG("[vk] render target %d (%p) was freed: left out\n", i, (void *)t);
+    return NULL;
+}
 static void rt_from_rec(const CmdRec *r, RtState *o) {  // (CMD_SET_RENDER_TARGETS)
     const struct { uint64_t tex[8]; NvnTextureView views[8]; uint8_t has_view[8]; uint64_t depth;
                    NvnTextureView dview; uint8_t has_dview; } *rt = (const void *)r->extra;
     memset(o, 0, sizeof *o);
     o->ncolor = (int)r->x[0] > 8 ? 8 : (int)r->x[0];
     for (int i = 0; i < o->ncolor; i++) {
-        o->color[i] = (NvnTexture *)(uintptr_t)rt->tex[i];
+        o->color[i] = rt_alive(rt->tex[i], i);
         o->cview[i] = rt->views[i];
         o->has_cview[i] = rt->has_view[i];
     }
-    o->depth = (NvnTexture *)(uintptr_t)rt->depth;
+    o->depth = rt_alive(rt->depth, 8);
     o->dview = rt->dview;
     o->has_dview = rt->has_dview;
 }
