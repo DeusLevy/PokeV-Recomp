@@ -204,7 +204,8 @@ Não, mas você precisa ter liberado o Torneio da Academia (Academy Ace Tourname
 <summary><strong>Posso capturar os Pokémon da outra versão?</strong></summary>
 
 Sim, a partir da v0.28.0. Escolha **Edição Completa** em **Aprimoramentos**, na tela inicial: os Pokémon selvagens e os Pokémon
-Paradoxo da outra versão também aparecem, e dá para trocar pelas duas armaduras do Charcadet. **Vanilla** é o jogo original.
+Paradoxo da outra versão também aparecem, e dá para trocar pelas duas armaduras do Charcadet. A partir da v0.29.0, Sprigatito,
+Fuecoco e Quaxly também estão nas Tera Raids. **Vanilla** é o jogo original.
 
 </details>
 

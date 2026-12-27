@@ -202,7 +202,8 @@ No, but you need to have unlocked the Academy Ace Tournament and to bring a leve
 <summary><strong>Can I catch the other version's Pokémon?</strong></summary>
 
 Yes, from v0.28.0. Choose **Complete Edition** in **Enhancements** on the start screen: the other version's wild Pokémon and
-Paradox Pokémon appear too, and both of Charcadet's armors can be traded for. **Vanilla** is the original game.
+Paradox Pokémon appear too, and both of Charcadet's armors can be traded for. From v0.29.0, Sprigatito, Fuecoco and Quaxly are
+in Tera Raids as well. **Vanilla** is the original game.
 
 </details>
 
