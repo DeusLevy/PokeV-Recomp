@@ -423,6 +423,20 @@ def sv_plugin_patches(build, base):
     return {base + o: replaced(fn, word) for o, (fn, word) in SV_PLUGIN_REPLACED.items()}
 
 
+def _sv_frame_done(gen, a):
+    # 0x7002d00120: strb w9, [x8, #0x20c] (w9 = 1), the last job of a frame of the job system that drives the main thread
+    # (run: 0x7000b47454). The next instructions read the main thread's sleep state (worker 0 + 0x514, ldar: 0 awake,
+    # 1 asleep, 2 notified) and wake it only when that isn't 2. The main thread, in its loop (0x7000b479f4), clears the
+    # state (stlr), looks at this byte and goes to sleep while it is 0: each side writes one word and reads the other's.
+    # The store is a plain one, so the CPU may do the ldar first: the job sees the old 2 and wakes nobody, the main
+    # thread sees the old 0 and sleeps - for good, every thread idle, this byte 1 (seen in a memory dump). On the
+    # Switch it doesn't show; on an M2 Pro loading a town stopped that way. A full barrier between the two.
+    w = struct.unpack_from('<I', gen.nso.image, a - gen.base)[0]
+    assert w == 0x39083109, hex(w)  # strb w9, [x8, #0x20c]
+    return ('{ ST8(c->x[8] + 0x20c, c->x[9]); __atomic_thread_fence(__ATOMIC_SEQ_CST); }'
+            f'  /* {a:#x}: SV 4.0.0 frame done, seen before the main thread\'s sleep state is read */')
+
+
 def sv_patches(build):
     if build.lower() in SV_BUILDS:
         return {
@@ -458,5 +472,6 @@ def sv_patches(build):
             0x7000e149ac: _sv_nuzlocke_hp,
             0x7000df0938: _sv_nuzlocke_exp,
             0x7000b5ddd0: _sv_lua_call,
+            0x7002d00120: _sv_frame_done,
         }
     return {}
