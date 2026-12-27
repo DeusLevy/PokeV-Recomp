@@ -20,14 +20,24 @@
 
 ---
 
-Return to Paldea at 60 fps, on an ultrawide monitor, with friends in other cities. PokeV-Recomp turns your own copy of
-the game into a PC program. No emulator runs while you play.
+Play Pokémon Scarlet or Violet on your PC and choose how you want to explore Paldea: **Vanilla**, the original game, or
+**Complete Edition**, with Pokémon exclusive to both versions in one adventure. Enjoy ultrawide support, up to 60 fps,
+and online play with friends. PokeV-Recomp prepares a PC version from your own copy of the game; no emulator runs while
+you play.
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** There are no Nintendo files here or in the downloads: no game code, ROMs,
 > art, music, fonts or keys. Everything is made on your PC, from the game you own.
 
 ## Highlights
+
+### ✨ Complete Edition: both versions in one adventure
+Find the other version's exclusive wild Pokémon in Paldea, Kitakami and the Blueberry Academy. Complete Edition also
+brings both past and future Paradox Pokémon to Area Zero, lets you trade for either Charcadet armor in Zapapico, and
+adds Sprigatito, Fuecoco and Quaxly to Tera Raids. One game can have both Armarouge and Ceruledge.
+
+Prefer the original game? Choose **Vanilla**. You can change the choice or select individual features in **Enhancements**
+on the start screen. Pokémon you catch stay in your save if you switch back to Vanilla.
 
 ### 🏆 Battle Tower
 The Academy Ace Tournament becomes a true endgame challenge. Opponents bring six level 100 Pokémon with competitive
