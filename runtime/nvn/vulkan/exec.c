@@ -5441,6 +5441,7 @@ void backend_guest_heap_prepare(void) {
 }
 
 static uint64_t gmem_tried;  // heap size the import was last attempted for (gmem_info imports / re-imports)
+static int gmem_off = -1, gmem_nlog;  // (reset on reboot in vk_exec_reset)
 
 // (the shadow workers, the render thread with async runs: a storage buffer binding on most draws took the lock for
 // it) the import as it is, read without the lock (gmem_seq: odd while gmem_import replaces it), when it covers the
@@ -5459,19 +5460,17 @@ static bool gmem_info_quick(VkDescriptorBufferInfo *o) {
     return true;
 }
 static VkDescriptorBufferInfo gmem_info(void) {
-    static int off = -1;
-    if (off < 0) off = ENV("LARECOMP_VK_NO_GMEM") != NULL || !g_vk.host_import || gc_lazy;  // (lazy: chunks instead)
+    if (gmem_off < 0) gmem_off = ENV("LARECOMP_VK_NO_GMEM") != NULL || !g_vk.host_import || gc_lazy;  // (lazy: chunks instead)
     uint64_t want = (gwin_want() + 0xFFFF) & ~0xFFFFull;
     if (want > gwin_max) want = gwin_max;
     uint64_t wlo, wlen;
     gmem_window_get(&wlo, &wlen);
     if (!gmem_window) wlo = 0;
-    static int nlog;
-    if (!off) pool_adopt();
-    if (!nlog++) LOG("[vk] gmem: window %llu MB, import %s\n", (unsigned long long)(want >> 20), off ? "off" : "on");
-    if (!off && !pool_window(&wlo, &wlen) && want > gmem_lo + gmem_size && !gmem_import(wlo, want - wlo)) {
+    if (!gmem_off) pool_adopt();
+    if (!gmem_nlog++) LOG("[vk] gmem: window %llu MB, import %s\n", (unsigned long long)(want >> 20), gmem_off ? "off" : "on");
+    if (!gmem_off && !pool_window(&wlo, &wlen) && want > gmem_lo + gmem_size && !gmem_import(wlo, want - wlo)) {
         LOG("[vk] guest heap import failed (%llu MB): shader global memory reads return zero\n", (unsigned long long)(want >> 20));
-        off = 1;
+        gmem_off = 1;
     }
     if (gmem_buf) return (VkDescriptorBufferInfo){gmem_buf, 0, gmem_size};
     static uint32_t zero[1024];
@@ -7113,6 +7112,12 @@ void vk_exec_reset(void) {
     }
     gmem_size = gmem_tried = 0;
     gmem_lo = 0;
+    gmem_off = -1;
+    gmem_nlog = 0;
+    {
+        extern uint64_t g_gmem_va, g_gmem_guest, g_gmem_va_size;
+        g_gmem_va = g_gmem_guest = g_gmem_va_size = 0;
+    }
     xm_lo = 0, xm_back_n = 0, xm_moves++;  // (the transform feedback mirror: placed again, nothing written yet)
     memset(xm_written, 0, sizeof xm_written);
     for (int k = 0; k < gc_n; k++) {  // (lazy chunks: their pages are replaced too)
@@ -7128,8 +7133,13 @@ void vk_exec_reset(void) {
     vc_npend = 0;
     vc_free_dead(true);
     vc_bytes = 0;
-    if (vc_page_gpu) memset(vc_page_gpu, 0, gwin_max / VC_PAGE * sizeof *vc_page_gpu);
+    if (vc_page_gpu) memset(vc_page_gpu, 0, HEAP_MAX / VC_PAGE * sizeof *vc_page_gpu);
     vc_epoch++;
+    // The next boot maps its physical memory pool at a fresh ASLR address and plat_reset_guest decommits the old
+    // window (including GWIN_RING): pick and commit the window again on the next boot's first use (issue #239).
+    gwin_ = (GWin){HEAP_BASE, HEAP_MAX, false};
+    gwin_ring = 0;
+    atomic_store_explicit(&gwin_done, false, memory_order_release);
     lighting_views_reset();
     snap_reset();  // (overlap: the storage copies' ring follows the heap, decided again once it is set up)
     st_defaults();
