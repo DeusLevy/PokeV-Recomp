@@ -354,10 +354,12 @@ bool plat_self_read(uint64_t a, void *to, size_t n, size_t *got) {
 bool plat_profile_focus(double dur, const char *path) { (void)dur, (void)path; return false; }
 bool plat_profile_threads(double dur, const uint32_t *tids, const char *const *labels, int n, const char *path) { (void)dur, (void)tids, (void)labels, (void)n, (void)path; return false; }
 
+// Weak fallback for standalone unit tests that link platform/macos.c without kernel.c.
+__attribute__((weak)) void kernel_wait_dump(void) {}
+
 // A stuck game (vulkan/device.c hang_watch): what each guest thread waits on into the log, and every host thread's stack
 // into logs/hang.txt, by the system's own sampler (it only reads; about 2 s).
 void plat_dump_threads(void) {
-    extern void kernel_wait_dump(void);
     extern char **environ;
     kernel_wait_dump();
     char pid[16], dir[1024], out[1048];
