@@ -1529,7 +1529,7 @@ ssize_t pread(int fd, void *buf, size_t n, off_t off) { return prw(fd, buf, n, o
 ssize_t pwrite(int fd, const void *buf, size_t n, off_t off) { return prw(fd, (void *)buf, n, off, true); }
 
 // ---- child processes
-typedef struct { HANDLE process, job; } WinProcess;
+typedef struct { HANDLE process, job; char prog[64]; } WinProcess;
 
 PlatProc plat_spawn(const char *const argv[], const char *log_path, bool append_log) {
     static __thread char cmd[32768];
@@ -1575,6 +1575,11 @@ PlatProc plat_spawn(const char *const argv[], const char *log_path, bool append_
         job = NULL;
     }
     child->process = pi.hProcess, child->job = job;
+    {
+        const char *s = strrchr(argv[0], '/'), *b = strrchr(argv[0], '\\');
+        const char *base = (b > s ? b : s);
+        snprintf(child->prog, sizeof child->prog, "%s", base ? base + 1 : argv[0]);
+    }
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     return (PlatProc)child;
@@ -1596,6 +1601,10 @@ int plat_proc_wait(PlatProc p, bool block) {
     if (w == WAIT_TIMEOUT) return -1;
     DWORD code = 255;
     if (w == WAIT_OBJECT_0) GetExitCodeProcess(child->process, &code);
+    // Keep the real NTSTATUS / exit code in the log before clamping (0xC0000409 CFG, 0xC0000005 AV, 0xFFFFFFFF -1)
+    if (code > 255)
+        log_err("[plat] %s exited with raw code 0x%08lX (clamped to 255)\n",
+                child->prog[0] ? child->prog : "child", (unsigned long)code);
     CloseHandle(child->process);
     if (child->job) CloseHandle(child->job);
     free(child);
