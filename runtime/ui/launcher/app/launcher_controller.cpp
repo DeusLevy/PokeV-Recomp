@@ -921,6 +921,13 @@ void LauncherController::request_copy_diagnostics_report(bool redact_paths) {
 }
 
 void LauncherController::request_open_logs_folder() {
+    if (hooks_.reveal_file) {
+        const std::string log_path = latest_game_log_path();
+        if (!log_path.empty()) {
+            hooks_.reveal_file(log_path);
+            return;
+        }
+    }
     if (!hooks_.reveal_folder) return;
     if (state_.data_root.empty()) {
         hooks_.reveal_folder("logs");
@@ -934,23 +941,13 @@ void LauncherController::request_open_url(const std::string &url) {
     if (!url.empty() && hooks_.open_url) hooks_.open_url(url);
 }
 
+std::string LauncherController::latest_game_log_path() const {
+    return diagnostics_find_latest_game_log(state_.data_root);
+}
+
 std::vector<std::string> LauncherController::read_recent_log_lines(size_t max_lines) const {
-    const std::string prefix = state_.data_root.empty()
-                                   ? std::string()
-                                   : ((state_.data_root.back() == '/' || state_.data_root.back() == '\\')
-                                          ? state_.data_root
-                                          : (state_.data_root + "/"));
-    const std::string candidates[4] = {
-        prefix + "logs/play.log",
-        prefix + "logs/latest.log",
-        prefix + "lasrecomp.log",
-        "logs/play.log",
-    };
-    for (const auto &p : candidates) {
-        auto lines = diagnostics_read_log_tail(p, max_lines);
-        if (!lines.empty()) return lines;
-    }
-    return {};
+    const std::string path = latest_game_log_path();
+    return path.empty() ? std::vector<std::string>{} : diagnostics_read_log_tail(path, max_lines);
 }
 
 void LauncherController::consume_focus_play_request() {

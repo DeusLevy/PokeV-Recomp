@@ -1586,7 +1586,7 @@ static const struct { const char *en, *zh, *es; } T[] = {
     {"Active Game", "当前游戏", "Juego activo"},
     {"Data Folder", "数据文件夹", "Carpeta de datos"},
     {"Copy Diagnostic Report", "复制诊断报告", "Copiar informe de diagnóstico"},
-    {"Open Logs Folder", "打开日志文件夹", "Abrir carpeta de registros"},
+    {"Locate Game Log", "定位游戏日志", "Ubicar registro del juego"},
     {"Recent Log Output", "最近日志输出", "Salida reciente del registro"},
     {"Refresh", "刷新", "Actualizar"},
     {"No log file recorded yet", "尚无日志文件", "Aún no se ha registrado ningún archivo de log"},

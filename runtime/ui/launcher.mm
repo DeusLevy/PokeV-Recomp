@@ -6,6 +6,7 @@
 // Skipped with --play, LARECOMP_NO_LAUNCHER=1, or any scripted test run (LARECOMP_INPUT): tests boot straight in.
 // The in-game menu's "Title screen" comes back here without leaving the process (runtime/main.c reboots the game).
 #ifdef __APPLE__
+#import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #endif
@@ -2822,6 +2823,31 @@ static void reveal_folder(const std::string &dir) {
     SDL_OpenURL(url.c_str());
 }
 
+#ifdef _WIN32
+extern "C" bool plat_reveal_file(const char *p);
+#endif
+
+// Open Finder / Explorer with `file_path` highlighted (Windows/macOS) or its containing folder (Linux).
+static void reveal_file(const std::string &file_path) {
+    std::string path = file_path;
+    bool abs = !path.empty() && (path[0] == '/' || path[0] == '\\' || (path.size() > 1 && path[1] == ':'));
+    if (!abs) path = std::string(rt_data_root()) + "/" + path;
+#ifdef _WIN32
+    if (plat_reveal_file(path.c_str())) return;
+#elif defined(__APPLE__)
+    NSString *ns = [NSString stringWithUTF8String:path.c_str()];
+    if (ns) {
+        NSURL *url = [NSURL fileURLWithPath:ns];
+        if (url) {
+            [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
+            return;
+        }
+    }
+#endif
+    const auto parent = launcher::utf8_path(path).parent_path();
+    reveal_folder(parent.empty() ? std::string("logs") : parent.u8string());
+}
+
 // Settings' first tab, on the start screen only: the set-up game files (size, delete) and the player's own Switch
 // fonts (import / back to the substitute)
 static SDL_Window *g_launcher_win;
@@ -3997,6 +4023,9 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
             std::filesystem::create_directories(launcher::utf8_path(dir), ec);
         }
         reveal_folder(dir);
+    };
+    ctrl_hooks.reveal_file = [](const std::string &file_path) {
+        reveal_file(file_path);
     };
     ctrl_hooks.open_folder_picker = [win]() { SDL_ShowOpenFolderDialog(picked, NULL, win, NULL, false); };
     ctrl_hooks.open_save_import_picker = [win](launcher::GameSlot slot) {

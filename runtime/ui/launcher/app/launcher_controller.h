@@ -63,6 +63,7 @@ struct LauncherBackendHooks {
 
     // OS / UI callbacks (invoked on UI thread).
     std::function<void(const std::string &dir)> reveal_folder;
+    std::function<void(const std::string &file_path)> reveal_file;
     std::function<void()> open_folder_picker;
     std::function<void(GameSlot)> open_save_import_picker;
     std::function<void(GameSlot)> open_save_export_picker;
@@ -193,6 +194,7 @@ public:
     void request_copy_diagnostics_report(bool redact_paths = true);
     void request_open_logs_folder();
     void request_open_url(const std::string &url);
+    std::string latest_game_log_path() const;
     std::vector<std::string> read_recent_log_lines(size_t max_lines = 120) const;
     void consume_focus_play_request();
     bool consume_exit_for_updater_request();

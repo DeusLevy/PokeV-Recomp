@@ -1788,3 +1788,24 @@ bool plat_window_screen_hash(void *hwnd, uint32_t *out) {
     ReleaseDC(NULL, sdc);
     return ok;
 }
+
+// Open Explorer with `path` pre-selected (used by the start screen's Diagnostics log button so players don't
+// have to dig into logs/sessions/ to find their latest game log).
+bool plat_reveal_file(const char *path) {
+    if (!path || !*path) return false;
+    int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    if (n <= 1) return false;
+    wchar_t *wpath = (wchar_t *)malloc((size_t)n * sizeof(wchar_t));
+    size_t arg_cap = (size_t)n + 16;
+    wchar_t *arg = (wchar_t *)malloc(arg_cap * sizeof(wchar_t));
+    if (!wpath || !arg) { free(wpath); free(arg); return false; }
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, n);
+    for (int i = 0; wpath[i]; i++) if (wpath[i] == L'/') wpath[i] = L'\\';
+    wcscpy(arg, L"/select,\"");
+    wcscat(arg, wpath);
+    wcscat(arg, L"\"");
+    HINSTANCE r = ShellExecuteW(NULL, L"open", L"explorer.exe", arg, NULL, SW_SHOWNORMAL);
+    free(arg);
+    free(wpath);
+    return (INT_PTR)r > 32;
+}
