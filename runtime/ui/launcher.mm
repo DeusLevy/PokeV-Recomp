@@ -276,8 +276,9 @@ static void ensure_dir_for_root(const std::string &r) {
 }
 
 static std::string resolve_slot_dir(const char *slot) {
-    char buf[256];
-    return game_identity_resolve_dir(slot, buf, sizeof buf);
+    char buf[1024];
+    const char *custom = (slot && !strcmp(slot, "scarlet")) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
+    return game_identity_resolve_dir_custom(slot, custom, buf, sizeof buf);
 }
 
 static const char *active_slot_name(void) {
@@ -3629,6 +3630,8 @@ static launcher::GameInstallation probe_slot_installation(launcher::GameSlot slo
     launcher::GameInstallation inst;
     inst.slot = slot;
     inst.install_dir = resolve_slot_dir(launcher::slot_key(slot));
+    const char *custom_cfg = (slot == launcher::GameSlot::Scarlet) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
+    inst.custom_dir = (custom_cfg[0] != '\0' && inst.install_dir == custom_cfg);
 
     char foreign[160] = "";
     if (rt_game_files_foreign(inst.install_dir.c_str(), foreign, sizeof foreign)) {
@@ -3669,6 +3672,8 @@ static std::vector<std::string> g_shell_dlc_pick;
 static launcher::GameSlot g_shell_dlc_slot = launcher::GameSlot::Violet;
 static std::string g_shell_dlc_keys_pick;
 static launcher::GameSlot g_shell_dlc_keys_slot = launcher::GameSlot::Violet;
+static std::string g_shell_game_folder_pick;
+static launcher::GameSlot g_shell_game_folder_slot = launcher::GameSlot::Violet;
 // (g_lock) the DLC a setup found next to an extracted game, and how adding it went: the frame loop tells the controller
 static struct {
     bool set = false;
@@ -3683,6 +3688,15 @@ static void SDLCALL picked_save_shell(void *userdata, const char *const *files, 
     pthread_mutex_lock(&g_lock);
     g_shell_save_import_slot = (userdata != nullptr) ? launcher::GameSlot::Scarlet : launcher::GameSlot::Violet;
     g_shell_save_import_pick = picks[0];
+    pthread_mutex_unlock(&g_lock);
+}
+
+static void SDLCALL picked_game_folder_shell(void *userdata, const char *const *files, int) {
+    const std::vector<std::string> picks = launcher::dialog_paths(files);
+    if (picks.empty()) return;
+    pthread_mutex_lock(&g_lock);
+    g_shell_game_folder_slot = (userdata != nullptr) ? launcher::GameSlot::Scarlet : launcher::GameSlot::Violet;
+    g_shell_game_folder_pick = picks[0];
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -4028,6 +4042,37 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         reveal_file(file_path);
     };
     ctrl_hooks.open_folder_picker = [win]() { SDL_ShowOpenFolderDialog(picked, NULL, win, NULL, false); };
+    ctrl_hooks.open_change_game_folder_picker = [win](launcher::GameSlot slot) {
+        void *ud = (slot == launcher::GameSlot::Scarlet) ? reinterpret_cast<void *>(1) : nullptr;
+        SDL_ShowOpenFolderDialog(picked_game_folder_shell, ud, win, NULL, false);
+    };
+    ctrl_hooks.set_custom_game_folder = [](launcher::GameSlot slot, const std::string &path, std::string &out_msg) -> bool {
+        const char *sk = launcher::slot_key(slot);
+        char foreign[160] = "";
+        if (rt_game_files_foreign(path.c_str(), foreign, sizeof foreign)) {
+            out_msg = std::string("Incompatible files: ") + foreign;
+            return false;
+        }
+        const GameIdentity *gid = game_identity_for_dir(path.c_str());
+        if (gid && gid->slot && strcmp(gid->slot, sk) == 0 && check_copied_files(path).empty()) {
+            char *dst = (slot == launcher::GameSlot::Scarlet) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
+            snprintf(dst, 512, "%s", path.c_str());
+            settings_save();
+            if (strcmp(active_slot_name(), sk) == 0) g_root = resolve_slot_dir(sk);
+            out_msg = path;
+            return true;
+        }
+        out_msg = "Select an extracted folder containing exefs/main and romfs.bin for " +
+                  std::string(launcher::slot_display_name(slot)) + ".";
+        return false;
+    };
+    ctrl_hooks.reset_custom_game_folder = [](launcher::GameSlot slot) {
+        const char *sk = launcher::slot_key(slot);
+        char *dst = (slot == launcher::GameSlot::Scarlet) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
+        dst[0] = '\0';
+        settings_save();
+        if (strcmp(active_slot_name(), sk) == 0) g_root = resolve_slot_dir(sk);
+    };
     ctrl_hooks.open_save_import_picker = [win](launcher::GameSlot slot) {
         void *ud = (slot == launcher::GameSlot::Scarlet) ? reinterpret_cast<void *>(1) : nullptr;
         SDL_ShowOpenFolderDialog(picked_save_shell, ud, win, NULL, false);
@@ -4428,6 +4473,13 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         std::vector<std::string> fresh_dlc;
         launcher::GameSlot fresh_dlc_slot = launcher::GameSlot::Violet;
         std::string fresh_dlc_keys;
+        std::string fresh_game_folder;
+        launcher::GameSlot fresh_game_folder_slot = launcher::GameSlot::Violet;
+        if (!g_shell_game_folder_pick.empty()) {
+            fresh_game_folder = std::move(g_shell_game_folder_pick);
+            fresh_game_folder_slot = g_shell_game_folder_slot;
+            g_shell_game_folder_pick.clear();
+        }
         launcher::GameSlot fresh_dlc_keys_slot = launcher::GameSlot::Violet;
         decltype(g_shell_setup_dlc) fresh_setup_dlc;
         if (!use_legacy_shell) {
@@ -4447,6 +4499,24 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         pthread_mutex_unlock(&g_lock);
         if (!use_legacy_shell && !fresh_pick.empty()) {
             controller.set_setup_source_dir(fresh_pick);
+        }
+        if (!use_legacy_shell && !fresh_game_folder.empty()) {
+            const char *sk = launcher::slot_key(fresh_game_folder_slot);
+            const GameIdentity *gid = game_identity_for_dir(fresh_game_folder.c_str());
+            if (gid && gid->slot && strcmp(gid->slot, sk) == 0 && check_copied_files(fresh_game_folder).empty()) {
+                controller.apply_custom_game_folder(fresh_game_folder_slot, fresh_game_folder);
+            } else {
+                std::vector<std::string> pkgs;
+                int compressed = 0;
+                find_packages(fresh_game_folder, 0, pkgs, compressed);
+                if (!pkgs.empty() || compressed > 0 || file_exists(fresh_game_folder + "/exefs/main")) {
+                    // Folder contains NSP/XCI/NUP dump (with prod.keys) or uncompiled exefs: run normal setup/import flow.
+                    controller.set_setup_source_dir(fresh_game_folder);
+                    controller.request_setup(fresh_game_folder_slot);
+                } else {
+                    controller.apply_custom_game_folder(fresh_game_folder_slot, fresh_game_folder);
+                }
+            }
         }
         if (!use_legacy_shell && !fresh_save_import.empty()) {
             controller.request_import_save(fresh_save_import_slot, fresh_save_import);
@@ -4662,6 +4732,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                 shell_cb.games.on_play_slot = [&](launcher::GameSlot) {
                     if (controller.request_play()) shell_play_clicked = true;
                 };
+                shell_cb.games.lookup_party_icon = shell_cb.home.lookup_party_icon;
 
                 // Stage 3C: Native Pokémon Manager callbacks (PKHeX.Core workflow + 6/frame throttled icons)
                 shell_cb.pokemon.workflow = pokemon_workflow.get();
@@ -4825,6 +4896,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                         return settings_sv_higher_shiny_rate_for(&g_settings, launcher::slot_key(slot));
                     if (id == "tera_raid_shiny") return g_settings.sv_tera_raid_shiny;
                     if (id == "trade_evolution") return g_settings.sv_trade_evo_level;
+                    if (id == "iv_judge") return g_settings.sv_iv_judge;
                     return false;
                 };
                 shell_cb.tools.set_runtime_cheat = [](launcher::GameSlot slot, const std::string &id, bool on) {
@@ -4839,6 +4911,9 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                         if (!prev && on) raid_tables_kick();
                     } else if (id == "trade_evolution") {
                         g_settings.sv_trade_evo_level = on;
+                        settings_save();
+                    } else if (id == "iv_judge") {
+                        g_settings.sv_iv_judge = on;
                         settings_save();
                     }
                 };
@@ -4942,6 +5017,11 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
 
                 // Defer toasts until after onboarding modals render (prevents z-order occlusion).
                 launcher::views::render_app_shell(controller, render_host.fonts(), shell_cb, false);
+                if (controller.state().quit_requested) {
+                    SDL_Event qev{};
+                    qev.type = SDL_EVENT_QUIT;
+                    SDL_PushEvent(&qev);
+                }
 
                 // Compass / mod plugin preparation + Onboarding modals on Play (single-lock status, no TOCTOU)
                 const bool launch_blocked = updater_is_recovery_blocked();

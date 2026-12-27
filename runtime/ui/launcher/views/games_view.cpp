@@ -350,11 +350,23 @@ void render_game_card(LauncherController &ctrl, const ui_design::FontSet &fonts,
                                ui_design::Icon::Folder, 0.0f, btn_h)) {
                     ctrl.request_open_game_folder(slot);
                 }
+                ui::same_row(ui::button_width(UI_TR("Change Folder", "Alterar pasta"), true), ui_design::sc(ui_design::SP_2));
+                if (ui::button("##gc_change_dir", UI_TR("Change Folder", "Alterar pasta"),
+                               ui::ButtonVariant::Secondary, !any_busy,
+                               ui_design::Icon::Folder, 0.0f, btn_h)) {
+                    ctrl.request_choose_game_folder(slot);
+                }
+                if (game.custom_dir) {
+                    ui::same_row(ui::button_width(UI_TR("Default Folder", "Pasta padrão"), false), ui_design::sc(ui_design::SP_2));
+                    if (ui::button("##gc_reset_dir", UI_TR("Default Folder", "Pasta padrão"),
+                                   ui::ButtonVariant::Ghost, !any_busy,
+                                   std::nullopt, 0.0f, btn_h)) {
+                        ctrl.reset_custom_game_folder(slot);
+                    }
+                }
 
-                // Right-aligned destructive Delete Files (wraps onto next line on narrow cards)
                 const char *del_lbl = UI_TR("Delete Files", "Apagar arquivos");
-                const float del_w = ImGui::CalcTextSize(del_lbl).x + ui_design::sc(48.0f);
-                ui::align_right(del_w);
+                ui::align_right(ui::button_width(del_lbl, true));
                 if (ui::button("##gc_delete", del_lbl, ui::ButtonVariant::Danger,
                                !any_busy && game.readiness != GameReadiness::ForeignFiles,
                                ui_design::Icon::Trash, 0.0f, btn_h)) {
@@ -396,7 +408,7 @@ void render_games_view(LauncherController &ctrl, const ui_design::FontSet &fonts
     ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_4)));
 
     if (st.games_tab == GamesSubTab::Saves) {
-        render_saves_view(ctrl, fonts);
+        render_saves_view(ctrl, fonts, cb.lookup_party_icon);
         return;
     }
     if (st.games_tab == GamesSubTab::SharedAssets) {

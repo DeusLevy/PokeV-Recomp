@@ -2841,6 +2841,7 @@ def build_and_run_controller_suite(cxx, extra_flags, label, td):
         str(ROOT / "runtime/ui/launcher/domain/cheats_model.cpp"),
         str(ROOT / "runtime/ui/launcher/domain/diagnostics_model.cpp"),
         str(ROOT / "runtime/ui/launcher/domain/gameplay_profile.cpp"),
+        str(ROOT / "runtime/ui/launcher/domain/party_reader.cpp"),
         str(ROOT / "runtime/ui/launcher/domain/saves_model.cpp"),
         str(ROOT / "runtime/ui/launcher/app/build_workflow.cpp"),
         str(ROOT / "runtime/ui/launcher/app/cheat_workflow.cpp"),

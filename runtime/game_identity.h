@@ -116,6 +116,17 @@ static inline const char *game_identity_resolve_dir(const char *slot, char *out,
     return out;
 }
 
+// Resolves a slot's game directory, honoring an optional user-configured custom folder (e.g., moved to an SSD)
+// when present and existing on disk; otherwise falls back to the app-managed default folder.
+static inline const char *game_identity_resolve_dir_custom(const char *slot, const char *custom_dir,
+                                                           char *out, size_t n) {
+    if (custom_dir && *custom_dir && game_identity_dir_exists(custom_dir)) {
+        snprintf(out, n, "%s", custom_dir);
+        return out;
+    }
+    return game_identity_resolve_dir(slot, out, n);
+}
+
 // A game named on the command line ("scarlet", "Violet"...): its slot, or NULL when it isn't one.
 static inline const char *game_identity_slot_arg(const char *s) {
     static const char *const slots[2] = {"violet", "scarlet"};

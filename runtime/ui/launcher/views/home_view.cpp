@@ -492,12 +492,6 @@ void render_home_view(LauncherController &ctrl, const ui_design::FontSet &fonts,
                           st.active_mods_count[idx]);
             ui::kv_row(UI_TR("Active Mods", "Mods ativos"), mods_buf);
 
-            char mode_buf[64];
-            std::snprintf(mode_buf, sizeof mode_buf, "%s · %s",
-                          st.fps60_enabled ? "60 fps" : "30 fps",
-                          st.backend_name.empty() ? "Vulkan" : st.backend_name.c_str());
-            ui::kv_row(UI_TR("Graphics", "Gráficos"), mode_buf);
-
             // Clearly visible Active Gameplay Profile row (with one-click link to Enhancements)
             ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_2)));
             ImGui::AlignTextToFramePadding();
@@ -608,6 +602,49 @@ void render_home_view(LauncherController &ctrl, const ui_design::FontSet &fonts,
             if (ui::button("##home_open_pokemon", manage_lbl, ui::ButtonVariant::Secondary, !any_busy,
                            std::nullopt, 0.0f, ui_design::sc(28.0f))) {
                 ctrl.navigate_to(NavSection::Pokemon);
+            }
+
+            if (save.exists && save.adventure.valid) {
+                const auto &adv = save.adventure;
+                std::string meta_line;
+                auto append_part = [&](const std::string &part) {
+                    if (part.empty()) return;
+                    if (!meta_line.empty()) meta_line += "  ·  ";
+                    meta_line += part;
+                };
+                if (!adv.trainer_name.empty()) append_part(adv.trainer_name);
+                if (adv.has_playtime) {
+                    char pt_buf[32];
+                    std::snprintf(pt_buf, sizeof pt_buf, "%dh %02dm", adv.play_hours, adv.play_minutes);
+                    append_part(pt_buf);
+                }
+                if (adv.has_pokedex) {
+                    char dex_buf[64];
+                    std::snprintf(dex_buf, sizeof dex_buf, "Pokédex %d/%d", adv.dex_caught, adv.dex_seen);
+                    append_part(dex_buf);
+                }
+                if (adv.has_badges) {
+                    char bdg_buf[48];
+                    if (adv.titan_badges > 0 || adv.star_badges > 0) {
+                        std::snprintf(bdg_buf, sizeof bdg_buf, "%s %d/8 (%d/18)",
+                                      UI_TR("Badges", "Insígnias"), adv.gym_badges, adv.total_badges());
+                    } else {
+                        std::snprintf(bdg_buf, sizeof bdg_buf, "%s %d/8",
+                                      UI_TR("Badges", "Insígnias"), adv.gym_badges);
+                    }
+                    append_part(bdg_buf);
+                }
+                if (!meta_line.empty()) {
+                    ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_1)));
+                    if (fonts.caption) ImGui::PushFont(fonts.caption);
+                    ImGui::TextColored(t.text_secondary, "%s", meta_line.c_str());
+                    if (adv.has_badges && ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(UI_TR("Pokédex: %d caught / %d seen · Gyms: %d/8 · Titans: %d/5 · Team Star: %d/5",
+                                                "Pokédex: %d capturados / %d vistos · Ginásios: %d/8 · Titãs: %d/5 · Team Star: %d/5"),
+                                          adv.dex_caught, adv.dex_seen, adv.gym_badges, adv.titan_badges, adv.star_badges);
+                    }
+                    if (fonts.caption) ImGui::PopFont();
+                }
             }
 
             ImGui::Dummy(ImVec2(0.0f, ui_design::sc(ui_design::SP_3)));

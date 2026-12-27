@@ -44,6 +44,7 @@ enum class ToolsSubTab {
     BattleTower,
     HdTextures,
     Nuzlocke,
+    LinkPlay,
 };
 
 enum class SettingsCategory {
@@ -93,6 +94,7 @@ enum class PendingConfirmKind {
     RestoreBackup,
     NewGame,
     InstallUpdate,
+    QuitLauncher,
 };
 
 struct PendingConfirmModal {
@@ -164,6 +166,7 @@ struct LauncherAppState {
     bool plugin_preparing = false;  // Upstream PR #196: mod plugin code (e.g. Pokémon Compass) compiling before boot
     std::string plugin_mod_name;
     bool exit_for_updater_requested = false;
+    bool quit_requested = false;
     bool restart_requested = false;
     bool focus_play_requested = false;
     PendingConfirmModal confirm_modal;
