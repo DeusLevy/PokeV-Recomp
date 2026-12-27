@@ -5,7 +5,7 @@
 //
 // Skipped with --play, LARECOMP_NO_LAUNCHER=1, or any scripted test run (LARECOMP_INPUT): tests boot straight in.
 // The in-game menu's "Title screen" comes back here without leaving the process (runtime/main.c reboots the game).
-#ifdef __APPLE__
+#ifdef RT_METAL
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -32,7 +32,7 @@
 #include "pad_nav.h"
 #include "updater.h"
 #include "../services/net_common.h"
-#ifdef __APPLE__
+#ifdef RT_METAL
 #include "imgui_impl_metal.h"
 #else
 #include "imgui_impl_vulkan.h"
@@ -82,7 +82,7 @@ bool controls_ui_took_back(void);  // ui/controls_ui.mm: B went back a step on C
 void input_mouse_release(SDL_Window *w);   // runtime/hle/input.c
 void ui_window_init(void);
 SDL_Window *ui_window(void);
-#ifdef __APPLE__
+#ifdef RT_METAL
 void *ui_metal_layer(void);
 void *ui_metal_device(void);
 #else
@@ -2834,7 +2834,7 @@ static void reveal_file(const std::string &file_path) {
     if (!abs) path = std::string(rt_data_root()) + "/" + path;
 #ifdef _WIN32
     if (plat_reveal_file(path.c_str())) return;
-#elif defined(__APPLE__)
+#elif defined(RT_METAL)  // (Objective-C++: the Metal build only)
     NSString *ns = [NSString stringWithUTF8String:path.c_str()];
     if (ns) {
         NSURL *url = [NSURL fileURLWithPath:ns];
@@ -3797,7 +3797,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
     ImGuiIO &io = ImGui::GetIO();
     if (use_legacy_shell) {
         launcher_fonts(io);
-#ifdef __APPLE__
+#ifdef RT_METAL
         ImGui_ImplMetal_DestroyFontsTexture();
         ImGui_ImplMetal_CreateFontsTexture((__bridge id<MTLDevice>)ui_metal_device());
 #else
@@ -4105,7 +4105,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
             d.cpu_info = cbuf;
         }
         d.gpu_name = g_video_rec.gpu[0] ? g_video_rec.gpu : "—";
-#ifdef __APPLE__
+#ifdef RT_METAL
         d.graphics_backend = "Metal";
 #else
         d.graphics_backend = "Vulkan";
@@ -4151,7 +4151,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
 
     launcher::LauncherController controller(std::move(ctrl_hooks), &updater_svc);
     const launcher::GameSlot initial_slot = launcher::slot_from_name(active_slot_name());
-#ifdef __APPLE__
+#ifdef RT_METAL
     const char *backend_label = "Metal";
 #else
     const char *backend_label = "Vulkan";
@@ -4396,7 +4396,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
     bool shell_plugin_play = false;
     bool legacy_plugin_play = false;
     while (!play) {
-#ifdef __APPLE__
+#ifdef RT_METAL
         @autoreleasepool {
 #endif
         menu_apply_window_requests(win);  // (the Video tab's Fullscreen)
@@ -4562,7 +4562,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         if (use_legacy_shell) {
             if (cjk_changed() || g_fonts_lang != settings_ui_language()) {
                 launcher_fonts(io);
-#ifdef __APPLE__
+#ifdef RT_METAL
                 ImGui_ImplMetal_DestroyFontsTexture();
                 ImGui_ImplMetal_CreateFontsTexture((__bridge id<MTLDevice>)ui_metal_device());
 #else
@@ -6996,7 +6996,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
                 exit(0);
             }
         }
-#ifdef __APPLE__
+#ifdef RT_METAL
         }  // @autoreleasepool
 #endif
     }

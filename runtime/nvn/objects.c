@@ -49,6 +49,10 @@ NVN(nvnDeviceInitialize) {
         extern void shader_prep_boot(const char *romfs);
         shader_prep_boot(g_romfs_dir);  // (LARECOMP_SHADER_PREP=1, tests: what the start screen's setup does)
     }
+#ifdef RT_METAL
+    extern void backend_wrap_guest_memory(void);
+    backend_wrap_guest_memory();
+#endif
     LOG("[nvn] device initialized\n");
     RET(1);
 }
@@ -1093,7 +1097,7 @@ static int low_latency(void) {
     return on;
 }
 
-#ifndef __APPLE__
+#ifndef RT_METAL
 extern _Atomic int64_t g_q60_move;  // (vulkan/device.c)
 extern _Atomic bool g_q60_on;
 #else

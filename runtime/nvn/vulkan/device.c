@@ -1695,7 +1695,7 @@ static int hang_watch(void *arg) {
     if (limit < 0) {
         SDL_Delay((uint32_t)(-limit * 1000));
         LOG("[hang] (test) where each thread is:\n");
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
         plat_dump_threads();
 #endif
         return 0;
@@ -1713,7 +1713,7 @@ static int hang_watch(void *arg) {
         if (e != HANG_STUCK) continue;
         LOG("[hang] no new frame for %.0f s (frame %llu): the game looks stuck - where each thread is:\n", limit,
             (unsigned long long)f);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
         plat_dump_threads();
 #endif
     }
