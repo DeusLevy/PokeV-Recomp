@@ -458,7 +458,7 @@ static inline void SWL(void) {
     if (!atomic_exchange_explicit(&sw_mx, 1, memory_order_acquire)) return;
     for (int k = 0;; k++) {
         if (!atomic_load_explicit(&sw_mx, memory_order_relaxed) && !atomic_exchange_explicit(&sw_mx, 1, memory_order_acquire)) return;
-        __builtin_ia32_pause();
+        cpu_relax();
         if ((k & 1023) == 1023) SDL_Delay(0);
     }
 }
@@ -1886,6 +1886,17 @@ static void begin_pass_(void) {
         ca[i] = (VkRenderingAttachmentInfo){.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
         pass_color[i] = VK_FORMAT_UNDEFINED;
         if (!t) continue;
+#ifdef __APPLE__
+        // A target the game let go of, its NvnTexture already another texture's (the title screen -> the game: seen as BC7):
+        // nothing can draw into a compressed one. Other drivers refuse the pipeline, Metal ends the process
+        // ("MTLPixelFormatBC7_RGBAUnorm is not color renderable") - so no attachment, and the draws' output is dropped
+        const FormatInfo *tfi = nvn_format_info(t->format);
+        if (tfi && (tfi->bw > 1 || tfi->bh > 1)) {
+            static int nstale;
+            if (nstale++ < 20) LOG("[vk] colour target %d is a compressed texture (%ux%u fmt %#x): left out\n", i, t->width, t->height, t->format);
+            continue;
+        }
+#endif
         renderer_mark_gpu_owned(t);
         uint32_t nly;
         VkImageView v = vk_render_view(t, &st.rt.cview[i], st.rt.has_cview[i], &nly);
@@ -3376,6 +3387,14 @@ static void build_pipeline(void *arg) {
     PipeKey *k = &pp->k;
     PipeCI c;
     pipe_ci_fill(&c, k);
+#ifdef __APPLE__
+    for (uint32_t i = 0; i < 8; i++)  // (as in the pass's begin: Metal would end the process)
+        if (k->color[i] >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && k->color[i] <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK) {
+            LOG("[vk] pipeline for a compressed colour target (format %d): not built\n", (int)k->color[i]);
+            atomic_store(&pp->state, 2);
+            return;
+        }
+#endif
     uint64_t t0 = SDL_GetTicksNS();
     int bs = build_begin("pipeline vs/fs", k->prog->code[0] ? k->prog->code[0] : k->prog->prep_vh,
                          k->prog->code[1] ? k->prog->code[1] : k->prog->prep_fh);
@@ -9801,6 +9820,25 @@ static void draw_indirect(CmdRec *r) {
         uint64_t pa = ind + (uint64_t)i * stride;
         gmem_info();  // (the import, made on first use)
         bool gpu = GM_IN(pa, 20) && !(pa & 3);
+#ifdef __APPLE__
+        // macOS never stops a GPU that is busy with one endless draw: the whole Mac freezes. So the GPU does not read
+        // the parameters itself here: a checked copy is made as the list is translated and drawn directly (an instance
+        // count the culling compute writes is the last finished one). Seen on KosmicKrisp in Violet's first scene: an
+        // instance count of 0x3f800000, the bits of 1.0f - a billion instances. Drawn as the one it most likely means
+        uint32_t safe[5];
+        memcpy(safe, p, stride < sizeof safe ? 16 : sizeof safe);
+        if (stride < sizeof safe) safe[4] = 0;
+        p = safe;
+        gpu = false;
+        if (safe[1] == 0x3f800000u) safe[1] = 1;
+        if (safe[1] > (1u << 16) || (uint64_t)safe[0] * safe[1] > (1ull << 26)) {
+            static int nbig;
+            if (nbig++ < 40) LOG("[ibguard] skipped draw: args %llx = %u %u %u %d %u\n", (unsigned long long)pa, safe[0], safe[1],
+                                 safe[2], (int)safe[3], safe[4]);
+            continue;
+        }
+        if (safe[0] && safe[1] && (ind_args_bad(p, pa, elements) || (elements && ib_overrun(r, p, pa)))) continue;
+#endif
         if (gpu) {
             // The GPU fills in parts of the parameters (the instance count: the game's culling compute), so the
             // draw reads them there; the CPU side covers the index range from the buffer's start (the first index
@@ -13143,11 +13181,11 @@ static void sw_async_sync(void) {
             pthread_mutex_unlock(&sw_mu);
         }
         if (a) { sw_async_job(0, a); k = 0; continue; }
-        if (k < 20000) __builtin_ia32_pause();
+        if (k < 20000) cpu_relax();
         else SDL_Delay(0);
     }
     if (held) {
-        while (atomic_exchange_explicit(&sw_mx, 1, memory_order_acquire)) __builtin_ia32_pause();
+        while (atomic_exchange_explicit(&sw_mx, 1, memory_order_acquire)) cpu_relax();
         sw_mx_depth = held;
     }
     for (int w = 1; w <= sw_n && w < 8; w++) ctr_fold(w);
@@ -13744,7 +13782,7 @@ static void sw_async_dispatch(const uint64_t *h, uint64_t n, int depth, const Cm
     SwRunRec *rr = &sw_ar[sw_ar_next];
     sw_ar_next = (sw_ar_next + 1) % SW_AR;
     if (rr->used) {  // (the recorder has executed it long ago: 16 runs back)
-        for (uint32_t k = 0; !atomic_load_explicit(&rr->consumed, memory_order_acquire); k++) { if (k < 20000) __builtin_ia32_pause(); else SDL_Delay(0); }
+        for (uint32_t k = 0; !atomic_load_explicit(&rr->consumed, memory_order_acquire); k++) { if (k < 20000) cpu_relax(); else SDL_Delay(0); }
     }
     rr->used = true;
     rr->aborted = false;
@@ -13760,7 +13798,7 @@ static void sw_async_dispatch(const uint64_t *h, uint64_t n, int depth, const Cm
     for (int k = 0; k < parts; k++) {
         SwAJob *a = &sw_aj[sw_aj_head % SW_AJ];
         for (uint32_t q = 0; sw_aj_head >= SW_AJ && !atomic_load_explicit(&a->done, memory_order_acquire); q++) {  // (a free job)
-            if (q < 20000) __builtin_ia32_pause(); else SDL_Delay(0);
+            if (q < 20000) cpu_relax(); else SDL_Delay(0);
         }
         SwJob *j = &sw_jobs[k];
         a->j = *j;

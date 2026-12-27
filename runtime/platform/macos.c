@@ -353,3 +353,27 @@ bool plat_self_read(uint64_t a, void *to, size_t n, size_t *got) {
 }
 bool plat_profile_focus(double dur, const char *path) { (void)dur, (void)path; return false; }
 bool plat_profile_threads(double dur, const uint32_t *tids, const char *const *labels, int n, const char *path) { (void)dur, (void)tids, (void)labels, (void)n, (void)path; return false; }
+
+// A stuck game (vulkan/device.c hang_watch): what each guest thread waits on into the log, and every host thread's stack
+// into logs/hang.txt, by the system's own sampler (it only reads; about 2 s).
+void plat_dump_threads(void) {
+    extern void kernel_wait_dump(void);
+    extern char **environ;
+    kernel_wait_dump();
+    char pid[16], dir[1024], out[1048];
+    snprintf(pid, sizeof pid, "%d", (int)getpid());
+    const char *root = rt_data_root();
+    if (root && *root) {
+        snprintf(dir, sizeof dir, "%s/logs", root);
+        mkdir(dir, 0755);
+        snprintf(out, sizeof out, "%s/hang.txt", dir);
+    } else {
+        mkdir("logs", 0755);
+        snprintf(out, sizeof out, "logs/hang.txt");
+    }
+    char *av[] = {"/usr/bin/sample", pid, "1", "-mayDie", "-file", out, NULL};
+    pid_t child;
+    int st = 0, r = posix_spawn(&child, av[0], NULL, NULL, av, environ);
+    if (!r) waitpid(child, &st, 0);
+    fprintf(stderr, "[hang] stacks %s%s\n", !r && !st ? "in " : "", !r && !st ? out : "could not be taken");
+}

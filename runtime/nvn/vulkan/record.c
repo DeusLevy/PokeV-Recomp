@@ -140,7 +140,7 @@ void rec_queue_shared(bool on_) { q_shared = on_; }
 static inline void q_lock(void) {
     if (!q_shared) return;
     while (atomic_exchange_explicit(&q_mx, 1, memory_order_acquire))
-        while (atomic_load_explicit(&q_mx, memory_order_relaxed)) __builtin_ia32_pause();
+        while (atomic_load_explicit(&q_mx, memory_order_relaxed)) cpu_relax();
 }
 static inline void q_unlock(void) { if (q_shared) atomic_store_explicit(&q_mx, 0, memory_order_release); }
 
@@ -203,11 +203,7 @@ static void *run(void *arg) {
             if (spin_ns) {
                 uint64_t s0 = NOW();
                 for (int k = 0; (h = atomic_load_explicit(&head, memory_order_acquire)) == t; k++) {
-#if defined(__x86_64__) || defined(_M_X64)
-                    __builtin_ia32_pause();
-#elif defined(__aarch64__)
-                    __asm__ volatile("yield");
-#endif
+                    cpu_relax();
                     if ((k & 63) == 63 && NOW() - s0 >= (uint64_t)spin_ns) break;
                 }
             }
@@ -982,7 +978,7 @@ typedef struct { VkCommandBuffer cb; _Atomic int *left; const VkCommandBuffer *c
 static void exec_wait_run(const void *p) {
     const ExecWaitArgs *a = p;
     for (uint32_t k = 0; atomic_load_explicit(a->left, memory_order_acquire) > 0; k++) {
-        if (k < 4000) __builtin_ia32_pause();
+        if (k < 4000) cpu_relax();
         else sched_yield();
     }
     VkCommandBuffer v[16];

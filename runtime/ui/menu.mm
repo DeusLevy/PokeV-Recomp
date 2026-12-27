@@ -2,7 +2,7 @@
 //
 // Threads: SDL events arrive on the main thread and are queued; the menu is laid out and drawn on the
 // render thread inside backend_present, after the game image, into the same drawable.
-#ifdef __APPLE__
+#ifdef RT_METAL
 #import <Metal/Metal.h>
 #endif
 #include <SDL3/SDL.h>
@@ -18,7 +18,7 @@
 #include "imgui_internal.h"  // (NavCursorVisible)
 #include "osk.h"
 #include "pad_nav.h"
-#ifdef __APPLE__
+#ifdef RT_METAL
 #include "imgui_impl_metal.h"
 extern "C" void *ui_metal_device(void);  // runtime/nvn/metal.m
 #else
@@ -424,7 +424,7 @@ static void fonts_load(void) {
     if (!g_menu_font || !g_menu_font_big) g_menu_font = g_font, g_menu_font_big = g_font_big;
 }
 
-#ifdef __APPLE__
+#ifdef RT_METAL
 static void init(id<MTLDevice> dev) {
 #else
 static void init(void) {
@@ -438,7 +438,7 @@ static void init(void) {
     io.IniFilename = NULL;
     fonts_load();
     style_init();
-#ifdef __APPLE__
+#ifdef RT_METAL
     ImGui_ImplMetal_Init(dev);
 #else
     vk_imgui_backend_init();
@@ -530,7 +530,7 @@ static void tab_display(bool in_game) {
                           "ângulos rasos, sem faixas visíveis onde o detalhe diminui. Do jogo: como no Switch.")))
             g_settings.aniso16 = tf == 1;
     }
-#ifndef __APPLE__
+#ifndef RT_METAL
     {   // HDR output (runtime/nvn/vulkan/device.c create_swapchain, exec.c vk_hdr_encode): applies at once
         bool avail = vk_hdr_state() > 0;
         opt_toggle(TR("HDR", "HDR"), &g_settings.hdr, false,
@@ -562,7 +562,7 @@ static void tab_display(bool in_game) {
         }
     }
 #endif
-#ifndef __APPLE__
+#ifndef RT_METAL
     {   // Frame pacing (runtime/nvn/vulkan/device.c present_mode): a new swapchain at once
         int fp = g_settings.present_fifo ? 1 : 0;
         const char *fps_[] = {TR("Standard", "Padrão"), TR("Smooth", "Suave")};
@@ -655,7 +655,7 @@ static void tab_display(bool in_game) {
             g_settings.res_mode = res_mode[ri], g_settings.res_auto = false;
     }
     {   // each OS's own upscaler next to bilinear (UPSCALE_SHARP: MetalFX on macOS, AMD FSR 1 / Intel XeSS on Windows)
-#ifdef __APPLE__
+#ifdef RT_METAL
         const char *ups[] = {TR("Bilinear", "Bilinear"), "MetalFX"};
         const char *ud = TR("How the image is scaled up to the window when it renders at a lower resolution. MetalFX: Apple's "
                             "upscaler, sharper. Bilinear: plain and soft.",
@@ -733,7 +733,7 @@ static void tab_display(bool in_game) {
         if (opt_choice(TR("Shadow sharpness", "Nitidez das sombras"), &sh, sz, 4, 0, shd))
             g_settings.shadow_sharp = sh + 1;
     }
-#ifndef __APPLE__
+#ifndef RT_METAL
     {   // (runtime/nvn/vulkan/exec.c post_process)
         const char *sh[] = {TR("Auto", "Auto"), TR("Off", "Desligada"), TR("Low", "Baixa"), TR("Medium", "Média"), TR("High", "Alta")};
         opt_choice(TR("Sharpening", "Nitidez"), &g_settings.sharpen, sh, SHARPEN_N, SHARPEN_AUTO,
@@ -1008,7 +1008,7 @@ static void tab_display(bool in_game) {
             ImGui::PopStyleColor();
         }
     }
-#ifndef __APPLE__
+#ifndef RT_METAL
     if (!la) {  // (runtime/nvn/vulkan/exec.c fsr2_copy: applies at once)
         int t = g_settings.taa >= TAA_GAME && g_settings.taa <= TAA_DLAA ? g_settings.taa : TAA_GAME;
         const char *taa[] = {TR("Game's", "Do jogo"), "AMD FSR 2", "NVIDIA DLAA"};
@@ -1033,7 +1033,7 @@ static void tab_display(bool in_game) {
         }
     }
 #endif
-#ifndef __APPLE__
+#ifndef RT_METAL
     {   // F1 > Rendering > Compatibility (settings.h GPU_*): GPU features some drivers fail with; from the next start
         opt_section(TR("Compatibility", "Compatibilidade"));
         const char *aoo[] = {TR("Auto", "Auto"), TR("On", "Ligado"), TR("Off", "Desligado")};
@@ -2361,7 +2361,7 @@ static void nuzlocke_mark_draw(const ImVec2 &display) {
             for (int j = 0; j < f * f; j++) sum += kNuzlockeMark[(i / n * f + j / f) * NUZLOCKE_MARK_SIZE + i % n * f + j % f];
             px[(size_t)i * 4 + 3] = (uint8_t)((sum + f * f / 2) / (f * f));
         }
-#ifdef __APPLE__
+#ifdef RT_METAL
         id<MTLDevice> dev = (__bridge id<MTLDevice>)ui_metal_device();
         MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:n height:n mipmapped:NO];
         id<MTLTexture> t = [dev newTextureWithDescriptor:td];
@@ -2382,7 +2382,7 @@ static bool render_needed(bool open, bool kbd, bool inv, bool trk, bool trkd, bo
     return open || kbd || g_settings.show_fps || perfmon_get_mode() || inv || trk || trkd || chaos || race || flyin;
 }
 
-#ifdef __APPLE__
+#ifdef RT_METAL
 void menu_render(id<MTLDevice> dev, id<MTLCommandBuffer> cb, id<MTLTexture> target) {
     const double tw = target.width, th = target.height;
 #else
@@ -2407,7 +2407,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         g_ov_same = 0;  // (shown again: built afresh first)
         return;
     }
-#ifdef __APPLE__
+#ifdef RT_METAL
     if (!g_inited) init(dev);
 #else
     if (!g_inited) init();
@@ -2416,7 +2416,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (g_fonts_lang != settings_ui_language()) {  // (changed on the start screen, back there from a game: the menu outlives it)
         fonts_load();
         g_ov_same = 0;
-#ifdef __APPLE__
+#ifdef RT_METAL
         ImGui_ImplMetal_DestroyFontsTexture();
         ImGui_ImplMetal_CreateFontsTexture(dev);
 #else
@@ -2456,7 +2456,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImDrawData *dd = ImGui::GetDrawData();
         if (key[0] && g_ov_same >= 3 && !strcmp(key, g_ov_key) && dd && dd->Valid) {
             g_text_busy = false;  // (the menu is closed)
-#ifdef __APPLE__
+#ifdef RT_METAL
             MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
             rp.colorAttachments[0].texture = target;
             rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -2481,7 +2481,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (scale < 0.45f) scale = 0.45f;
     io.FontGlobalScale = scale;
 
-#ifdef __APPLE__
+#ifdef RT_METAL
     MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
     rp.colorAttachments[0].texture = target;
     rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
@@ -2496,7 +2496,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::GetStyle().ScaleAllSizes(scale);
         style_scale = scale;
     }
-#ifdef __APPLE__
+#ifdef RT_METAL
     ImGui_ImplMetal_NewFrame(rp);
 #else
     ImGui_ImplVulkan_NewFrame();
@@ -2611,7 +2611,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (kbd) keyboard_draw(io, scale);
     ImGui::Render();
     g_text_busy = open && ui_text_busy();
-#ifdef __APPLE__
+#ifdef RT_METAL
     id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rp];
     ImGui_ImplMetal_RenderDrawData(ImGui::GetDrawData(), cb, enc);
     [enc endEncoding];

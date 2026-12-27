@@ -70,10 +70,25 @@ DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include -I$(OPUS)/include
 LDFLAGS  := -L$(SDL)/lib -lSDL3 -Wl,-rpath,$(SDL)/lib -L$(FFMPEG)/lib -lavformat -lavcodec -lavutil -lswscale -Wl,-rpath,$(FFMPEG)/lib \
             $(if $(wildcard $(OPUS)/lib/libopus.a),$(OPUS)/lib/libopus.a,-L$(OPUS)/lib -lopus) \
             -framework CoreFoundation -framework Foundation -framework Metal -framework MetalFX -framework QuartzCore -framework AppKit -framework ImageIO -framework CoreGraphics -framework UniformTypeIdentifiers
+# RENDERER=vulkan: the Vulkan renderer of Windows / Linux, on a Vulkan driver for Metal (KosmicKrisp, macOS 26+). VKDEPS:
+# prefix with the Vulkan headers and loader, and shaderc. Default: the Metal renderer
+RENDERER ?= metal
+ifeq ($(RENDERER),vulkan)
+VKDEPS   ?= /opt/homebrew
+DEPINC   += -I$(VKDEPS)/include
+LDFLAGS  += -L$(VKDEPS)/lib -lvulkan.1 -lshaderc_shared.1 -Wl,-rpath,$(VKDEPS)/lib -Wl,-U,___llvm_profile_write_file
+OSFLAGS  := -Wno-format
+BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
+BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
+IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
+UIFLAGS  := -x c++
+else
+OSFLAGS  := -DRT_METAL
 BACKEND_SRC := $(wildcard runtime/nvn/*.m)
 BACKEND_OBJ := $(patsubst runtime/%.m,$(B)/rt/%.o,$(BACKEND_SRC))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_metal.o
-UIFLAGS  := -fobjc-arc
+UIFLAGS  := -fobjc-arc -DRT_METAL
+endif
 GAMELIB  := $(B)/lasgame.dylib
 GAMELIB_LDFLAGS := -dynamiclib -undefined dynamic_lookup  # (the runtime functions it calls: the app's own)
 GAMELIB_SHARED := -shared -Wl,-undefined,dynamic_lookup  # (the same, for the start screen's build: zig cc)
@@ -185,12 +200,14 @@ $(B)/tp/pokopia-coop/%.o: third_party/pokopia-coop/%.c $(wildcard third_party/po
 	@mkdir -p $(dir $@)
 	$(CC) -std=c11 -O2 -g -D_GNU_SOURCE -D_CRT_SECURE_NO_WARNINGS -DWIN32_LEAN_AND_MEAN -Wno-format-truncation -c $< -o $@
 
+PYTHON ?= $(shell command -v python3 >/dev/null 2>&1 && echo python3 || echo python)
+
 # SMAA (third_party/smaa, MIT): the reference shader as a C string for runtime/nvn/smaa_data.c (both backends build
 # their passes from it); the non-ASCII bytes in its comments become '?', and its CRLF line ends plain LF (a CR left in
 # the string literals ends them early on macOS clang)
 $(B)/inc/smaa_hlsl.inc: third_party/smaa/SMAA.hlsl tools/file_to_c_string.py
 	@mkdir -p $(dir $@)
-	python tools/file_to_c_string.py smaa $< $@
+	$(PYTHON) tools/file_to_c_string.py smaa $< $@
 $(B)/rt/nvn/smaa_data.o: $(B)/inc/smaa_hlsl.inc
 $(B)/rt/nvn/smaa_data.o: RTFLAGS += -I$(B)/inc -Ithird_party/smaa/Textures
 
@@ -199,13 +216,13 @@ $(B)/rt/nvn/smaa_data.o: RTFLAGS += -I$(B)/inc -Ithird_party/smaa/Textures
 FSR2_SHADERS := $(wildcard third_party/fsr2/shaders/*.h third_party/fsr2/shaders/*.glsl)
 $(B)/inc/fsr2_shaders.inc: $(FSR2_SHADERS) tools/file_to_c_string.py
 	@mkdir -p $(dir $@)
-	python tools/file_to_c_string.py fsr2 $@ $(FSR2_SHADERS)
+	$(PYTHON) tools/file_to_c_string.py fsr2 $@ $(FSR2_SHADERS)
 $(B)/rt/nvn/vulkan/fsr2_shaders.o: $(B)/inc/fsr2_shaders.inc
 $(B)/rt/nvn/vulkan/fsr2_shaders.o: CXXFLAGS += -I$(B)/inc
 FSR2_OBJ := $(B)/fsr2/ffx_fsr2.o $(B)/fsr2/ffx_assert.o $(B)/fsr2/vk/ffx_fsr2_vk.o
 # (FFX_GCC: FidelityFX's own switch for an empty FFX_API - without it every API function is __declspec(dllexport),
 # which only Windows' clang accepts; Linux: "'__declspec' attributes are not enabled")
-ifeq ($(PLATFORM),linux)
+ifneq ($(PLATFORM),windows)
 $(FSR2_OBJ) $(B)/rt/nvn/vulkan/fsr2.o $(B)/rt/nvn/vulkan/fsr2_shaders.o: CXXFLAGS += -DFFX_GCC
 endif
 $(B)/fsr2/%.o: third_party/fsr2/%.cpp
@@ -216,7 +233,7 @@ $(B)/fsr2/%.o: third_party/fsr2/%.cpp
 # as a C string for runtime/nvn/shader_prep.c
 $(B)/inc/shader_variants.inc: runtime/nvn/shader_variants.txt tools/file_to_c_string.py
 	@mkdir -p $(dir $@)
-	python tools/file_to_c_string.py variants $< $@
+	$(PYTHON) tools/file_to_c_string.py variants $< $@
 $(B)/rt/nvn/shader_prep.o: $(B)/inc/shader_variants.inc
 $(B)/rt/nvn/shader_prep.o: RTFLAGS += -I$(B)/inc
 # the shader translator's id: part of the shader caches' tag (shader_cache_tag), so a changed translator rebuilds them
