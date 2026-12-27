@@ -1799,6 +1799,37 @@ VkImageView vk_dummy_color_view(uint32_t w, uint32_t h, uint32_t samples) {
     return vk_image_view(b, VK_IMAGE_VIEW_TYPE_2D, b->format, 0, 1, 0, 1, IDENTITY, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
+// A full-size depth target for a pass whose colour targets keep the game's size while its depth target follows the render
+// scale (exec.c begin_pass_: the clothing screens' character, 1600x1080 with the scene's 1920x1080 depth). Below 1x the
+// scene's depth is the smaller one, and the pass - its area is what all attachments have in common - drew only the
+// character's upper part, with whatever the image's memory held below it. Its contents matter within the pass's own
+// clear and draws only (the menu clears it first), so one image per format is enough. Kept as vk_dummy_color_view's.
+VkImageView vk_own_depth_view(VkFormat f, VkImageAspectFlags aspect, uint32_t w, uint32_t h) {
+    static TexBackend imgs[4];
+    TexBackend *b = NULL;
+    for (int i = 0; i < 4 && !b; i++) if (!imgs[i].image || imgs[i].format == f) b = &imgs[i];
+    if (!b) return VK_NULL_HANDLE;
+    if (!b->image || b->width < w || b->height < h) {
+        if (b->width > w) w = b->width;
+        if (b->height > h) h = b->height;
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                                .format = f, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
+                                .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        VkImage img;
+        VmaAllocation mem;
+        if (vmaCreateImage(g_vk.vma, &ci, &ai, &img, &mem, NULL) != VK_SUCCESS) return VK_NULL_HANDLE;
+        if (b->image) { views_forget(b); defer((Dead){.img = b->image, .mem = b->mem}); }
+        vk_image_init_layout(vk_upload_cmd(), img, aspect);
+        *b = (TexBackend){.image = img, .mem = mem, .format = f, .base_type = VK_IMAGE_VIEW_TYPE_2D,
+                          .width = w, .height = h, .depth = 1, .layers = 1, .levels = 1, .samples = 1,
+                          .aspect = aspect, .gpu_owned = true};
+        LOG("[vk] own depth %ux%u for images drawn at the game's size below 1x\n", w, h);
+    }
+    return vk_image_view(b, VK_IMAGE_VIEW_TYPE_2D, b->format, 0, 1, 0, 1, IDENTITY, aspect);
+}
+
 // ================================================================== samplers
 static VkCompareOp compare_op(uint32_t f) {
     switch (f) {

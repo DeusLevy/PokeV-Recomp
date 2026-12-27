@@ -1940,6 +1940,14 @@ static void begin_pass_(void) {
         uint32_t nly;
         VkImageView v = vk_render_view(st.rt.depth, &st.rt.dview, st.rt.has_dview, &nly);
         TexBackend *b = st.rt.depth->backend;
+        // (colour at the game's size, the scene's depth drawn below it: a depth of its own - vk_own_depth_view)
+        bool own_depth = false;
+        if (v && w && b->scalable && pass_sx == 1 && pass_sy == 1 && b->samples == 1 && pass_samples == 1 && nly == 1 &&
+            (b->width < minw || b->height < minh) && st.rt.depth->width >= minw && st.rt.depth->height >= minh &&
+            !(st.rt.has_dview && (st.rt.dview.setmask & 1) && st.rt.dview.base_level)) {
+            VkImageView o = vk_own_depth_view(b->format, b->aspect, minw, minh);
+            if (o) v = o, own_depth = true;
+        }
         if (v && renderer_format_is_depth(st.rt.depth->format)) {
             if (nly < layers) layers = nly;
             VkRenderingAttachmentInfo a = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = v,
@@ -1950,8 +1958,8 @@ static void begin_pass_(void) {
             uint32_t lv = st.rt.has_dview && (st.rt.dview.setmask & 1) ? st.rt.dview.base_level : 0;
             uint32_t ew = level_extent(b->width, lv), eh = level_extent(b->height, lv);
             if (!w) { renderer_texture_scale(st.rt.depth, &pass_sx, &pass_sy); w = ew; }
-            if (ew < minw) minw = ew;
-            if (eh < minh) minh = eh;
+            if (ew < minw && !own_depth) minw = ew;
+            if (eh < minh && !own_depth) minh = eh;
             if (!pass_ncolor) pass_samples = b->samples;
         }
     }
