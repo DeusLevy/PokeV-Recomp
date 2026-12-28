@@ -65,9 +65,9 @@ struct LauncherBackendHooks {
     std::function<void(const std::string &dir)> reveal_folder;
     std::function<void(const std::string &file_path)> reveal_file;
     std::function<void()> open_folder_picker;
-    std::function<void(GameSlot)> open_change_game_folder_picker;
+    std::function<void(GameSlot, bool copy)> open_change_game_folder_picker;
     std::function<bool(GameSlot, const std::string &path, std::string &out_msg)> set_custom_game_folder;
-    std::function<void(GameSlot)> reset_custom_game_folder;
+
     std::function<void(GameSlot)> open_save_import_picker;
     std::function<void(GameSlot)> open_save_export_picker;
     std::function<void()> open_font_picker;
@@ -141,7 +141,9 @@ public:
     void set_setup_source_dir(const std::string &path);
     void set_changing_game_folder(bool changing);
     void request_choose_folder();
-    void request_choose_game_folder(GameSlot slot);
+    void request_choose_game_folder(GameSlot slot, bool copy = false);
+    void copy_game_folder(GameSlot slot, const std::string &parent);
+    void cancel_copy() { jobs_.cancel("copy_install"); }
     bool apply_custom_game_folder(GameSlot slot, const std::string &path);
     void reset_custom_game_folder(GameSlot slot);
     void request_quit();

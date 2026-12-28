@@ -117,10 +117,10 @@ static inline const char *game_identity_resolve_dir(const char *slot, char *out,
 }
 
 // Resolves a slot's game directory, honoring an optional user-configured custom folder (e.g., moved to an SSD)
-// when present and existing on disk; otherwise falls back to the app-managed default folder.
+// even when offline. Never silently set up a second installation on the default drive.
 static inline const char *game_identity_resolve_dir_custom(const char *slot, const char *custom_dir,
                                                            char *out, size_t n) {
-    if (custom_dir && *custom_dir && game_identity_dir_exists(custom_dir)) {
+    if (custom_dir && *custom_dir) {
         snprintf(out, n, "%s", custom_dir);
         return out;
     }

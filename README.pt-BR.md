@@ -157,6 +157,14 @@ São estimativas. Vídeo integrado consegue rodar o jogo em resolução menor: u
 
 Você anda com **W A S D** e olha em volta com o mouse. Mude qualquer controle do jogo em **F1 > Controles**.
 
+### Onde instalar cada jogo
+
+Em **Início** ou **Jogos**, use **Escolher origem** para indicar os arquivos de entrada e **Escolher destino** para selecionar uma pasta vazia separada por jogo. Sem alteração, vale o destino padrão.
+
+Em **Jogos**, **Alterar pasta** também aceita uma instalação existente do mesmo jogo. Para transferir uma instalação, escolha **Copiar e usar** e indique a pasta que receberá a nova subpasta `violet` ou `scarlet`. O launcher copia os dados, DLCs, código compilado e cache local, verifica os arquivos e troca de pasta. O original permanece no disco. Saves, configurações e caches compartilhados continuam na pasta de dados.
+
+Se a cópia for interrompida, o original continua ativo. A pasta `.partial` pode ocupar espaço. Escolha outro destino para tentar novamente. **Pasta padrão** restaura o caminho sem mover arquivos.
+
 ## Jogue com amigos
 
 O Link Play faz o Union Circle, as trocas e as batalhas por Link funcionarem entre cópias do PokeV-Recomp. Primeiro, cada

@@ -33,6 +33,7 @@ HARNESS_CPP = r'''
 #include "launcher/app/cheat_workflow.h"
 #include "launcher/app/launcher_controller.h"
 #include "launcher/app/plugin_prep.h"
+#include "launcher/infra/install_location.h"
 #include "launcher/app/pokemon_workflow.h"
 #include "launcher/domain/gameplay_profile.h"
 
@@ -2351,6 +2352,63 @@ static void test_export_leaves_nothing_out(const fs::path &tmp) {
     assert(!save_write_zip_archive(root.u8string(), zip.u8string()));
 }
 
+static void test_install_location(const fs::path &tmp) {
+    const auto src = tmp / "original", drive = tmp / "SSD externo", dest = drive / "violet";
+    for (const auto &p : {src / "exefs", src / ".gamebuild", src / "aoc", drive})
+        fs::create_directories(p);
+    std::ofstream(src / "exefs/main") << "header";
+    std::ofstream(src / "romfs.bin", std::ios::binary) << std::string(1100000, 'x');
+    std::ofstream(src / "aoc/data") << "dlc";
+    std::ofstream(src / ".gamebuild/chunk") << "object";
+    std::ofstream(src / "lasgame.so") << "library";
+    std::ofstream(src / "unrelated") << "private";
+    assert(location::empty_target(drive) && !location::empty_target(src));
+    assert(!location::valid_path(std::string(512, 'x')));
+    assert(location::overlap(src, src / "nested") && !location::overlap(src, drive));
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    JobContext ctx(1, "copy", cancel, [&](float, const std::string &) { cancel->store(true); });
+    assert(!location::copy_install(src.u8string(), (src / "nested").u8string(), ctx).ok);
+    assert(location::copy_install(src.u8string(), (drive / "cancel").u8string(), ctx).cancelled);
+    assert(!fs::exists(drive / "cancel") && fs::exists(src / "romfs.bin"));
+    cancel->store(false);
+    assert(!location::copy_install(src.u8string(), (drive / "cancel").u8string(), ctx).ok);
+
+    MockUpdater upd;
+    LauncherBackendHooks hooks;
+    std::string selected;
+    hooks.probe_installation = [&](GameSlot slot) {
+        GameInstallation game;
+        if (slot == GameSlot::Violet) {
+            game.install_dir = selected.empty() ? src.u8string() : selected;
+            game.readiness = GameReadiness::Ready;
+        }
+        return game;
+    };
+    hooks.set_custom_game_folder = [&](GameSlot slot, const std::string &path, std::string &) {
+        assert(slot == GameSlot::Violet);
+        selected = path;
+        return true;
+    };
+    LauncherController c(std::move(hooks), &upd);
+    c.initialize("v0", tmp.u8string(), "Vulkan", GameSlot::Violet, 0, false);
+    c.copy_game_folder(GameSlot::Violet, drive.u8string());
+    assert(c.is_exclusive_action_blocked());
+    c.jobs().wait("copy_install");
+    assert(selected.empty());
+    c.tick();
+    assert(selected == dest.u8string() && !c.is_exclusive_action_blocked());
+    for (auto name : {"exefs/main", "romfs.bin", "aoc/data", ".gamebuild/chunk", "lasgame.so"})
+        assert(fs::file_size(src / name) == fs::file_size(dest / name));
+    assert(!fs::exists(dest / "unrelated"));
+    assert(!location::copy_install(src.u8string(), dest.u8string(), ctx).ok);
+    assert(fs::exists(drive / "cancel.partial"));
+    assert(!location::can_import(src.u8string(), dest.u8string()));
+    assert(!location::can_import(src.u8string(), (drive / "missing").u8string()));
+    c.reset_custom_game_folder(GameSlot::Violet);
+    assert(selected.empty() && fs::exists(dest / "romfs.bin"));
+    c.shutdown();
+}
+
 // A file dropped or picked while something runs is said to be refused (it used to vanish without a word).
 static void test_refused_files_are_said(const fs::path &tmp) {
     const fs::path root = tmp / "refused";
@@ -2401,6 +2459,7 @@ int main(int argc, char **argv) {
     test_save_ops_block_destructive_actions(tmp);
     test_export_leaves_nothing_out(tmp);
     test_refused_files_are_said(tmp);
+    test_install_location(tmp);
 
     std::printf("ok: milestone 2.5 + 3A + 3C + 3E + M4 hardening + plugin_prep & worker-sync tests passed\n");
     return 0;

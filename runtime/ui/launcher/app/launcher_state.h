@@ -144,6 +144,9 @@ struct LauncherAppState {
     std::string data_root;
     std::string backend_name;
     std::string setup_source_dir;
+    bool copying_install = false;
+    GameSlot copy_slot = GameSlot::Violet;
+    float copy_progress = -1.0f;
     bool changing_game_folder = false;
     bool battle_tower_enabled = false;
     bool fps60_enabled = false;
