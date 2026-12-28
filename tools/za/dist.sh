@@ -156,6 +156,7 @@ cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-B
 cp third_party/fonts/DejaVu/LICENSE "$D/DejaVu-LICENSE.txt"
 cp third_party/FidelityFX/LICENSE.txt "$D/FidelityFX-LICENSE.txt"
 cp third_party/FidelityFX/SavageWind-LICENSE.txt "$D/"
+cp DLSSG-NOTICES.txt "$D/"
 cp third_party/fonts/NotoSansSC/NotoSansSC-Medium.otf "$D/"  # (its Chinese text, OFL)
 cp third_party/fonts/NotoSansSC/OFL.txt "$D/NotoSansSC-OFL.txt"
 cp README.md LICENSE recomplauncher.json "$D/"

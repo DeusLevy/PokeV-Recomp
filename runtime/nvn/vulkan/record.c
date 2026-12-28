@@ -671,8 +671,13 @@ void rec_QueueSubmit2(const VkSubmitInfo2 *si, uint64_t seq) {
 typedef struct { VkSemaphore wait; VkSwapchainKHR swapchain; uint32_t image; uint64_t id, lat[4]; bool generated; uint64_t delay_ns; } PresentArgs;
 void vk_present_watch(uint64_t id);  // (device.c)
 void vk_present_shown(uint64_t id, VkSwapchainKHR sc, const uint64_t lat[4]);
-static _Atomic unsigned fg_fps;
-unsigned vk_fg_fps(void) { return atomic_load_explicit(&fg_fps, memory_order_relaxed); }
+// Publish both rates from the same sample so the overlay cannot mix two intervals.
+static _Atomic uint64_t present_fps;
+unsigned vk_present_fps(unsigned *generated) {
+    uint64_t snapshot = atomic_load_explicit(&present_fps, memory_order_relaxed);
+    *generated = (unsigned)(snapshot >> 32);
+    return (unsigned)snapshot;
+}
 static void present_run(const void *p) {
     const PresentArgs *a = p;
     static uint64_t first_ns;
@@ -702,10 +707,13 @@ static void present_run(const void *p) {
         static uint64_t since;
         static unsigned real, extra;
         if (!since) since = t0;
-        if (a->generated) extra++; else real++;
+        else if (a->generated) extra++;
+        else real++;
         if (t0 - since >= 1000000000ull) {
             double elapsed = (t0 - since) * 1e-9;
-            atomic_store_explicit(&fg_fps, extra ? (unsigned)((real + extra) / elapsed + 0.5) : 0, memory_order_relaxed);
+            unsigned total_fps = (unsigned)((real + extra) / elapsed + 0.5);
+            unsigned generated_fps = (unsigned)(extra / elapsed + 0.5);
+            atomic_store_explicit(&present_fps, ((uint64_t)generated_fps << 32) | total_fps, memory_order_relaxed);
             if (extra && getenv("LARECOMP_FG_LOG"))
                 LOG("[fg] %.1f rendered, %.1f generated, %.1f presented fps\n", real / elapsed, extra / elapsed, (real + extra) / elapsed);
             since = t0; real = extra = 0;

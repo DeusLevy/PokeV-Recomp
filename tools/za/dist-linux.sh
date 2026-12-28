@@ -86,6 +86,7 @@ cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-B
 cp third_party/fonts/DejaVu/LICENSE "$D/DejaVu-LICENSE.txt"
 cp third_party/FidelityFX/LICENSE.txt "$D/FidelityFX-LICENSE.txt"
 cp third_party/FidelityFX/SavageWind-LICENSE.txt "$D/"
+cp DLSSG-NOTICES.txt "$D/"
 cp README.md LICENSE "$D/"  # (licenses and source links of the bundled components: README "License")
 cp recomplauncher.json "$APPDIR/recomplauncher.json"
 [ -f README.pt-BR.md ] && cp README.pt-BR.md "$D/"

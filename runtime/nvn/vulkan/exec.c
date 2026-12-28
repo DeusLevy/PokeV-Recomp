@@ -3782,9 +3782,11 @@ static uint32_t fsr2_scene_w, fsr2_scene_h;  // (the scene depth's size: mv_note
 // The render thread publishes the switch to the shadow workers at the boundary between frames.
 static _Atomic bool fg_enabled;
 static bool fg_failed;
+static int fg_backend;  // render thread only
 static bool fg_on(void) { return atomic_load_explicit(&fg_enabled, memory_order_relaxed); }
 static struct {
     FgFrame inputs;
+    float vp[16], prev_vp[16], jx, jy;
     TexBackend *picture;
     uint64_t frame;
     bool valid;
@@ -11002,6 +11004,10 @@ capture_scene:
             vk_full_barrier(cb);
             rec_CmdCopyImage(cb, sb->image, VK_IMAGE_LAYOUT_GENERAL, pic->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
             vk_full_barrier(cb);
+            memcpy(fg_scene.vp, mv_vp[0], sizeof fg_scene.vp);
+            memcpy(fg_scene.prev_vp, mv_vp[1], sizeof fg_scene.prev_vp);
+            fg_scene.jx = fsr2_jx;
+            fg_scene.jy = fsr2_jy;
             fg_scene.frame = f;
             fg_scene.picture = pic;
             fg_scene.valid = true;
@@ -11028,6 +11034,19 @@ capture_scene:
     return temporal;
 }
 
+// The CPU passes row-vector matrices to NGX. For clip-to-clip transforms this is
+// the same memory order as the shader's column-vector matrices. Flip clip Y on
+// both sides because the game's viewport uses Y-up and the input images are Y-down.
+static void fg_clip_reproject(const float *from, const float *to, float *out) {
+    float inv[16];
+    inv4(from, inv);
+    for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) {
+        float value = 0;
+        for (int k = 0; k < 4; k++) value += to[k * 4 + r] * inv[c * 4 + k];
+        out[c * 4 + r] = (r == 1) != (c == 1) ? -value : value;
+    }
+}
+
 // Only older submissions can reference an old context. Do not submit the primary being built.
 static void fg_wait_previous(void) { vk_wait_seq(submit_seq); }
 
@@ -11036,21 +11055,23 @@ static void fg_wait_previous(void) { vk_wait_seq(submit_seq); }
 TexBackend *vk_fg_generate(TexBackend *b, uint64_t frame, uint64_t *half_ns) {
     static FgTiming timing;
     static uint64_t last_dispatch;
-    static int override = -1;
-    if (override < 0) {
-        const char *s = ENV("LARECOMP_FG");
-        override = s ? (!strcmp(s, "fsr3") || atoi(s) == 1) : 2;
-    }
-    bool wanted = (override == 2 ? g_settings.frame_generation : override) && !g_game_is_la &&
-                  g_vkc.api >= VK_API_VERSION_1_3 && g_settings.res_mode != RES_DYNAMIC && !g_vk.hdr && !g_settings.hdr && !fg_failed;
+    const char *override = ENV("LARECOMP_FG");
+    int backend = g_settings.frame_generation;
+    if (override) backend = !strcmp(override, "dlss") ? FG_DLSS :
+                           (!strcmp(override, "fsr3") || atoi(override) == 1) ? FG_FSR3 : FG_OFF;
+    if (g_game_is_la || g_vkc.api < VK_API_VERSION_1_3 || g_settings.res_mode == RES_DYNAMIC ||
+        g_vk.hdr || g_settings.hdr || (backend == FG_FSR3 && fg_failed) ||
+        (backend == FG_DLSS && !vk_dlssg_available()))
+        backend = FG_OFF;
+    bool wanted = backend != FG_OFF;
     bool valid = fg_scene.valid && fg_scene.frame == frame;
     fg_scene.valid = false;
-    if (fg_on() != wanted) {
-        atomic_store_explicit(&fg_enabled, wanted, memory_order_relaxed);
-        LOG("[fg] FSR 3 2x %s\n", wanted ? "enabled" : "off");
-        if (!wanted) {
+    if (fg_backend != backend) {
+        valid = false;
+        timing = (FgTiming){0};
+        if (fg_backend != FG_OFF) {
             fg_wait_previous();
-            fg_destroy();
+            if (fg_backend == FG_DLSS) vk_dlssg_drop(); else fg_destroy();
             last_dispatch = 0;
             for (int i = 9; i < 16; ++i) {
                 TexBackend *d = &temporal_images[i];
@@ -11061,6 +11082,9 @@ TexBackend *vk_fg_generate(TexBackend *b, uint64_t frame, uint64_t *half_ns) {
             }
             g_fg_vk = (FgVk){0};
         }
+        fg_backend = backend;
+        atomic_store_explicit(&fg_enabled, wanted, memory_order_relaxed);
+        LOG("[fg] %s\n", backend == FG_DLSS ? "DLSS 2x enabled" : backend == FG_FSR3 ? "FSR 3 2x enabled" : "off");
     }
     FgFrame in = fg_scene.inputs;
     uint32_t w = b->width, h = b->height;
@@ -11115,16 +11139,31 @@ TexBackend *vk_fg_generate(TexBackend *b, uint64_t frame, uint64_t *half_ns) {
     // FidelityFX has four dynamic view slots. Prepare and Dispatch each advance one and destroy
     // the next slot's views, so finishing Dispatch N can already free Prepare N-1's views.
     if (last_dispatch > vk_completed_seq()) vk_wait_seq(last_dispatch);
-    bool ok = fg_dispatch(sec, &cfg, &in);
+    int result;
+    if (backend == FG_DLSS) {
+        VkDlssgFrame f = {.shown = {color->image, post_view(color)}, .hudless = {hud->image, post_view(hud)},
+                          .depth = {in.depth.image, post_view(&temporal_images[9])},
+                          .mv = {in.motion.image, post_view(&temporal_images[0])}, .out = {out->image, post_view(out)},
+                          .w = w, .h = h, .frame = frame, .jx = fg_scene.jx, .jy = fg_scene.jy, .reset = in.reset};
+        memcpy(f.vp, fg_scene.vp, sizeof f.vp);
+        fg_clip_reproject(fg_scene.vp, in.reset ? fg_scene.vp : fg_scene.prev_vp, f.to_prev);
+        fg_clip_reproject(in.reset ? fg_scene.vp : fg_scene.prev_vp, fg_scene.vp, f.to_cur);
+        result = vk_dlssg_record(sec, &f);
+    } else {
+        result = fg_dispatch(sec, &cfg, &in) ? 1 : -1;
+    }
     VK_CHECK(vkEndCommandBuffer(sec));
-    if (!ok) {
-        LOG("[fg] FidelityFX dispatch failed, disabling for this session\n");
-        fg_failed = true;
+    if (result < 0) {
+        if (backend == FG_FSR3) {
+            LOG("[fg] FidelityFX dispatch failed, disabling for this session\n");
+            fg_failed = true;
+        }
         return NULL;
     }
     rec_CmdExecuteCommands(cb, 1, &sec);
     vk_full_barrier(cb);
     last_dispatch = vk_pending_seq();
+    if (!result) return NULL;
     // LARECOMP_FG_DUMP=N: retain N-1 without a readback stall (it would itself reset interpolation).
     static uint64_t dump;
     static bool checked;
