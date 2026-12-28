@@ -48,6 +48,9 @@ static void refused(const char *dir, const char *name, const uint8_t id[8], cons
 int main(int argc, char **argv) {
     if (argc != 2) { fprintf(stderr, "usage: %s <scratch dir>\n", argv[0]); return 2; }
     const char *dir = argv[1];
+    char resolved[1100];
+    CHECK(!strcmp(game_identity_resolve_dir_custom("violet", dir, resolved, sizeof resolved), dir));
+    CHECK(!strcmp(game_identity_resolve_dir_custom("scarlet", "offline/ssd", resolved, sizeof resolved), "offline/ssd"));
     char p[1100], desc[160];
     uint8_t id[8];
 

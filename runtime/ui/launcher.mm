@@ -51,6 +51,7 @@
 #include "launcher/app/plugin_prep.h"
 #include "launcher/app/pokemon_workflow.h"
 #include "launcher/infra/dialog_paths.h"
+#include "launcher/infra/install_location.h"
 #include "launcher/infra/file_size_cache.h"
 #include "launcher/infra/font_store.h"
 #include "launcher/infra/mod_archive.h"
@@ -156,9 +157,8 @@ static std::string g_upd_zip;    // the download's path (progress: its size)
 static bool g_update_go;         // "Update now" clicked (the start screen's thread)
 static std::string g_updated_tag;  // this run follows an update to it ("Updated to version ..." on the bar; g_update_lock)
 
-#ifdef _WIN32
-#include <filesystem>
 namespace fs = std::filesystem;
+#ifdef _WIN32
 static fs::path u8p(const std::string &s) { return fs::u8path(s); }
 
 static void upd_fail(const char *what) {
@@ -1149,6 +1149,33 @@ static bool import_game_files_step(const std::string &target_root, const std::st
         }
     }
     if (is_cancelled && is_cancelled()) return false;
+    const bool custom = target_root == g_settings.game_dir_violet || target_root == g_settings.game_dir_scarlet;
+    // A selected directory belongs to the player. Only write a new installation into an empty folder,
+    // and re-check after scanning the source (it may have disappeared or been filled in the meantime).
+    auto prepare_target = [&]() {
+        if (custom) {
+            if (launcher::location::can_import(src, target_root) &&
+                (exefs.empty() || launcher::location::can_import(exefs, target_root)) &&
+                (romfs.empty() || launcher::location::can_import(romfs, target_root))) return true;
+            set_failure(FAIL_COPY, TR("Choose an empty, available destination separate from the source.",
+                                      "Escolha um destino vazio, disponível e separado da origem."));
+            return false;
+        }
+        if (is_dir(target_root) && !rt_remove_game_files(target_root.c_str())) {
+            set_failure(FAIL_COPY);
+            return false;
+        }
+        ensure_dir_for_root(target_root);
+        return true;
+    };
+    auto correct_game = [&]() {
+        if (!custom) return true;
+        const auto *id = game_identity_for_dir(target_root.c_str());
+        const char *expected = target_root == g_settings.game_dir_scarlet ? "scarlet" : "violet";
+        if (id && !strcmp(id->slot, expected)) return true;
+        set_failure(FAIL_VERSION, TR("The files belong to a different game.", "Os arquivos são de outro jogo."));
+        return false;
+    };
     set_job("Looking for the game files...");
     find_game(src, 0, exefs, romfs, unusable);
     if (!is_dir(src) && is_nup(src)) unusable = true;  // (a .nup dropped on the window: that file)
@@ -1173,8 +1200,7 @@ static bool import_game_files_step(const std::string &target_root, const std::st
         std::string title_keys = keys.empty() ? "" : find_title_keys(src, keys);
         log_err("[launcher] %zu package(s)%s, keys %s, title keys %s\n", pkgs.size(), nups.empty() ? "" : " (.nup)",
                 keys.empty() ? "-" : keys.c_str(), title_keys.empty() ? "-" : title_keys.c_str());
-        rt_remove_game_files(target_root.c_str());
-        ensure_dir_for_root(target_root);
+        if (!prepare_target()) return false;
         g_import_mode = true;
         set_job("Reading your game files...");
         if (!import_packages(pkgs, keys, title_keys, err, false, target_root, is_cancelled)) {
@@ -1187,7 +1213,7 @@ static bool import_game_files_step(const std::string &target_root, const std::st
             set_failure(FAIL_VERSION, build_id_detail(target_root + "/exefs/main"));
             return false;
         }
-        return true;
+        return correct_game();
     }
     if (exefs.empty() || romfs.empty()) {
         set_failure(unusable ? FAIL_UNUSABLE : FAIL_NOT_FOUND);
@@ -1199,14 +1225,13 @@ static bool import_game_files_step(const std::string &target_root, const std::st
     }
     {
         char a[4096], b[4096];
-        ensure_dir_for_root(target_root);
+        if (!custom) ensure_dir_for_root(target_root);
         if (realpath(exefs.c_str(), a) && realpath(target_root.c_str(), b) && !strncmp(a, b, strlen(b)) &&
             (a[strlen(b)] == '/' || a[strlen(b)] == '\\' || !a[strlen(b)])) {
             set_failure(FAIL_NOT_FOUND);
             return false;
         }
-        rt_remove_game_files(target_root.c_str());
-        ensure_dir_for_root(target_root);
+        if (!prepare_target()) return false;
         unsigned long long rbytes = romfs_dir_bytes(romfs.c_str());
         g_total = rbytes;
         set_job("Copying the game files...");
@@ -1215,6 +1240,7 @@ static bool import_game_files_step(const std::string &target_root, const std::st
             set_failure(FAIL_COPY);
             return false;
         }
+        if (!correct_game()) return false;
         g_phase_base = rbytes, g_done = rbytes;
         // (no data image: runtime/services/fs.c serves the copied romfs/ folder itself.)
         {   // the DLC's packages next to the folders (they were passed over without a word until issue #202). Not a
@@ -3632,6 +3658,16 @@ static launcher::GameInstallation probe_slot_installation(launcher::GameSlot slo
     inst.install_dir = resolve_slot_dir(launcher::slot_key(slot));
     const char *custom_cfg = (slot == launcher::GameSlot::Scarlet) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
     inst.custom_dir = (custom_cfg[0] != '\0' && inst.install_dir == custom_cfg);
+    if (inst.custom_dir && !is_dir(inst.install_dir)) {
+        inst.unavailable = true;
+        return inst;
+    }
+    const auto *identity = game_identity_for_dir(inst.install_dir.c_str());
+    if (identity && strcmp(identity->slot, launcher::slot_key(slot))) {
+        inst.readiness = launcher::GameReadiness::ForeignFiles;
+        inst.foreign_description = identity->game;
+        return inst;
+    }
 
     char foreign[160] = "";
     if (rt_game_files_foreign(inst.install_dir.c_str(), foreign, sizeof foreign)) {
@@ -3672,6 +3708,7 @@ static std::vector<std::string> g_shell_dlc_pick;
 static launcher::GameSlot g_shell_dlc_slot = launcher::GameSlot::Violet;
 static std::string g_shell_dlc_keys_pick;
 static launcher::GameSlot g_shell_dlc_keys_slot = launcher::GameSlot::Violet;
+static bool g_shell_copy_install;
 static std::string g_shell_game_folder_pick;
 static launcher::GameSlot g_shell_game_folder_slot = launcher::GameSlot::Violet;
 // (g_lock) the DLC a setup found next to an extracted game, and how adding it went: the frame loop tells the controller
@@ -3695,7 +3732,9 @@ static void SDLCALL picked_game_folder_shell(void *userdata, const char *const *
     const std::vector<std::string> picks = launcher::dialog_paths(files);
     if (picks.empty()) return;
     pthread_mutex_lock(&g_lock);
-    g_shell_game_folder_slot = (userdata != nullptr) ? launcher::GameSlot::Scarlet : launcher::GameSlot::Violet;
+    const auto action = reinterpret_cast<uintptr_t>(userdata);
+    g_shell_copy_install = (action & 2) != 0;
+    g_shell_game_folder_slot = (action & 1) ? launcher::GameSlot::Scarlet : launcher::GameSlot::Violet;
     g_shell_game_folder_pick = picks[0];
     pthread_mutex_unlock(&g_lock);
 }
@@ -4042,36 +4081,44 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         reveal_file(file_path);
     };
     ctrl_hooks.open_folder_picker = [win]() { SDL_ShowOpenFolderDialog(picked, NULL, win, NULL, false); };
-    ctrl_hooks.open_change_game_folder_picker = [win](launcher::GameSlot slot) {
-        void *ud = (slot == launcher::GameSlot::Scarlet) ? reinterpret_cast<void *>(1) : nullptr;
-        SDL_ShowOpenFolderDialog(picked_game_folder_shell, ud, win, NULL, false);
+    ctrl_hooks.open_change_game_folder_picker = [win](launcher::GameSlot slot, bool copy) {
+        uintptr_t action = launcher::slot_index(slot) | (copy ? 2 : 0);
+        SDL_ShowOpenFolderDialog(picked_game_folder_shell, reinterpret_cast<void *>(action), win, NULL, false);
     };
-    ctrl_hooks.set_custom_game_folder = [](launcher::GameSlot slot, const std::string &path, std::string &out_msg) -> bool {
+    ctrl_hooks.set_custom_game_folder = [](launcher::GameSlot slot, const std::string &path, std::string &msg) -> bool {
         const char *sk = launcher::slot_key(slot);
-        char foreign[160] = "";
-        if (rt_game_files_foreign(path.c_str(), foreign, sizeof foreign)) {
-            out_msg = std::string("Incompatible files: ") + foreign;
+        const bool scarlet = slot == launcher::GameSlot::Scarlet;
+        if (!path.empty()) {
+            try {
+                const auto p = launcher::utf8_path(path);
+                const auto other = launcher::utf8_path(resolve_slot_dir(scarlet ? "violet" : "scarlet"));
+                const auto *gid = game_identity_for_dir(path.c_str());
+                if (!launcher::location::valid_path(path) || fs::is_symlink(p) || p.extension() == ".partial" ||
+                    launcher::location::overlap(p, other) ||
+                    (!launcher::location::empty_target(p) &&
+                     (!gid || strcmp(gid->slot, sk) || !check_copied_files(path).empty()))) {
+                    msg = TR("Choose a separate empty folder or an existing installation of this game.",
+                             "Escolha uma pasta vazia separada ou uma instalação existente deste jogo.");
+                    return false;
+                }
+                if (access(path.c_str(), W_OK) != 0) {
+                    msg = TR("Folder is not writable.", "Sem permissão para gravar na pasta.");
+                    return false;
+                }
+            } catch (const std::exception &e) { msg = e.what(); return false; }
+        }
+        char *dst = scarlet ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
+        std::string old = dst;
+        const bool active = !strcmp(active_slot_name(), sk);
+        snprintf(dst, sizeof g_settings.game_dir_violet, "%s", path.c_str());
+        if (!settings_save_checked()) {
+            snprintf(dst, sizeof g_settings.game_dir_violet, "%s", old.c_str());
+            msg = TR("Could not save settings.", "Não foi possível salvar as configurações.");
             return false;
         }
-        const GameIdentity *gid = game_identity_for_dir(path.c_str());
-        if (gid && gid->slot && strcmp(gid->slot, sk) == 0 && check_copied_files(path).empty()) {
-            char *dst = (slot == launcher::GameSlot::Scarlet) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
-            snprintf(dst, 512, "%s", path.c_str());
-            settings_save();
-            if (strcmp(active_slot_name(), sk) == 0) g_root = resolve_slot_dir(sk);
-            out_msg = path;
-            return true;
-        }
-        out_msg = "Select an extracted folder containing exefs/main and romfs.bin for " +
-                  std::string(launcher::slot_display_name(slot)) + ".";
-        return false;
-    };
-    ctrl_hooks.reset_custom_game_folder = [](launcher::GameSlot slot) {
-        const char *sk = launcher::slot_key(slot);
-        char *dst = (slot == launcher::GameSlot::Scarlet) ? g_settings.game_dir_scarlet : g_settings.game_dir_violet;
-        dst[0] = '\0';
-        settings_save();
-        if (strcmp(active_slot_name(), sk) == 0) g_root = resolve_slot_dir(sk);
+        if (active) g_root = resolve_slot_dir(sk);
+        msg = path;
+        return true;
     };
     ctrl_hooks.open_save_import_picker = [win](launcher::GameSlot slot) {
         void *ud = (slot == launcher::GameSlot::Scarlet) ? reinterpret_cast<void *>(1) : nullptr;
@@ -4473,6 +4520,7 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
         std::vector<std::string> fresh_dlc;
         launcher::GameSlot fresh_dlc_slot = launcher::GameSlot::Violet;
         std::string fresh_dlc_keys;
+        bool fresh_copy_install = g_shell_copy_install;
         std::string fresh_game_folder;
         launcher::GameSlot fresh_game_folder_slot = launcher::GameSlot::Violet;
         if (!g_shell_game_folder_pick.empty()) {
@@ -4501,22 +4549,8 @@ extern "C" void launcher_run(char *root, size_t root_cap) {
             controller.set_setup_source_dir(fresh_pick);
         }
         if (!use_legacy_shell && !fresh_game_folder.empty()) {
-            const char *sk = launcher::slot_key(fresh_game_folder_slot);
-            const GameIdentity *gid = game_identity_for_dir(fresh_game_folder.c_str());
-            if (gid && gid->slot && strcmp(gid->slot, sk) == 0 && check_copied_files(fresh_game_folder).empty()) {
-                controller.apply_custom_game_folder(fresh_game_folder_slot, fresh_game_folder);
-            } else {
-                std::vector<std::string> pkgs;
-                int compressed = 0;
-                find_packages(fresh_game_folder, 0, pkgs, compressed);
-                if (!pkgs.empty() || compressed > 0 || file_exists(fresh_game_folder + "/exefs/main")) {
-                    // Folder contains NSP/XCI/NUP dump (with prod.keys) or uncompiled exefs: run normal setup/import flow.
-                    controller.set_setup_source_dir(fresh_game_folder);
-                    controller.request_setup(fresh_game_folder_slot);
-                } else {
-                    controller.apply_custom_game_folder(fresh_game_folder_slot, fresh_game_folder);
-                }
-            }
+            if (fresh_copy_install) controller.copy_game_folder(fresh_game_folder_slot, fresh_game_folder);
+            else controller.apply_custom_game_folder(fresh_game_folder_slot, fresh_game_folder);
         }
         if (!use_legacy_shell && !fresh_save_import.empty()) {
             controller.request_import_save(fresh_save_import_slot, fresh_save_import);

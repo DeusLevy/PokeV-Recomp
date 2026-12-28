@@ -9,6 +9,13 @@ bool bind_settings_load(const char *key, const char *val) { (void)key; (void)val
 void bind_settings_save(FILE *file) { (void)file; }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "install-dirs")) {
+        settings_load();
+        assert(!strcmp(g_settings.game_dir_violet, "/SSD A/Violet"));
+        assert(!strcmp(g_settings.game_dir_scarlet, "/SSD B/Scarlet"));
+        assert(settings_save_checked());
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "upscaler-auto")) {  // "upscaler = auto" / no upscaler line: the GPU's default
         settings_load();
         assert(g_settings.upscaler_auto);

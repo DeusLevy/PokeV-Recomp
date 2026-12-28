@@ -155,6 +155,14 @@ These are estimates. Integrated graphics can run the game at a lower resolution:
 
 You move with **W A S D** and look around with the mouse. Change any of the game's controls in **F1 > Controls**.
 
+### Where to install each game
+
+On **Home** or **Games**, use **Choose source** for the input files and **Choose destination** for a separate empty folder per game. Leave the destination unchanged to use the default.
+
+On **Games**, **Game Files** also accepts an existing installation of the same game. To transfer an installation, choose **Move Cache** and select a parent for the new `violet` or `scarlet` subfolder. The launcher copies game data, DLC, compiled code and the local build cache, verifies the files and switches folders. The original stays on disk. Saves, settings and shared caches stay in the data folder.
+
+An interrupted copy leaves the original active. The `.partial` directory may take up space. Choose another destination to retry. **Default Folder** restores the default path without moving files.
+
 ## Play with friends
 
 Link Play makes Union Circle, Link Trade and Link Battle work between copies of PokeV-Recomp. Everyone first turns it

@@ -45,6 +45,10 @@ with tempfile.TemporaryDirectory() as directory:
                    ['runtime/settings.c', 'runtime/cosmetic_colour.c', 'tools/test_settings.c', '-o', str(exe), '-lm'] +
                    sdl_ldflags,
                    cwd=ROOT, check=True)
+    paths = directory / 'folders.ini'
+    paths.write_text("game_dir_violet = /SSD A/Violet\ngame_dir_scarlet = /SSD B/Scarlet\n")
+    for _ in range(2):
+        subprocess.run([str(exe), 'install-dirs'], env=dict(os.environ, LARECOMP_SETTINGS=str(paths)), check=True)
     cases = [(setting, {}, code) for setting, code in
              [('zh-CN', 'zh-Hans'), ('zh-TW', 'zh-Hant'), ('zh-Hans', 'zh-Hans'),
               ('zh-Hant', 'zh-Hant'), ('en-US', 'en-US'), ('ja', 'ja'), ('unknown', 'en-US')]]

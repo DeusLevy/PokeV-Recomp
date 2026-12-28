@@ -1070,6 +1070,7 @@ static void test_dlc_entry_points(const fs::path &tmp) {
         i.slot = s;
         i.readiness = GameReadiness::Ready;
         i.install_dir = tmp.u8string();
+        i.build_cache_present = true;
         i.dlc_count = dlc[slot_index(s)];
         i.has_dlc = i.dlc_count > 0;
         return i;
@@ -1122,6 +1123,16 @@ static void test_dlc_entry_points(const fs::path &tmp) {
 
     // Games: one button for both games, none on the cards; Violet has its DLC and Ryujinx nothing: the file dialog
     games();
+    assert(drawn("##gc_clear_cache"));
+    const auto &open = g_recorded_buttons.at("##gc_open_dir");
+    const auto &recompile = g_recorded_buttons.at("##gc_recompile");
+    const auto &files = g_recorded_buttons.at("##gc_change_dir");
+    const auto &move = g_recorded_buttons.at("##copy_install");
+    const auto &clear = g_recorded_buttons.at("##gc_clear_cache");
+    assert(open.min.y == move.min.y && clear.min.y > move.max.y);
+    assert(open.max.x < move.min.x);
+    assert(recompile.min.y == files.min.y && recompile.max.x < files.min.x);
+    assert(std::abs(clear.max.x - move.max.x) <= 2.0f);
     assert(!drawn("##gc_dlc_add_scarlet") && !drawn("##gc_dlc_add_violet"));
     click("##games_dlc_add");
     assert(dialogs[0] + dialogs[1] == 2 && imports == 1 && ctrl.state().active_game == GameSlot::Violet);
@@ -1134,7 +1145,7 @@ static void test_dlc_entry_points(const fs::path &tmp) {
     click("##games_dlc_add");
     assert(ctrl.state().dlc.busy && ctrl.state().dlc.target_slot == GameSlot::Scarlet);
     assert(drawn("##games_dlc_cancel") && !drawn("##games_dlc_add"));
-    click("##gc_delete");
+    assert(!drawn("##gc_delete"));
     click("##gc_clear_cache");
     click("##gc_recompile");
     assert(ctrl.state().confirm_modal.kind == PendingConfirmKind::None && !ctrl.state().build.busy);

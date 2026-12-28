@@ -1,5 +1,6 @@
 #include "home_view.h"
 #include "dlc_panel.h"
+#include "install_folder.h"
 
 #include "../../design/icons.h"
 #include "../../design/theme.h"
@@ -435,6 +436,7 @@ void render_home_view(LauncherController &ctrl, const ui_design::FontSet &fonts,
                 if (fonts.caption) ImGui::PopFont();
                 ImGui::Spacing();
 
+                install_folder(ctrl, game, any_busy);
                 if (!st.setup_source_dir.empty()) {
                     if (fonts.caption) ImGui::PushFont(fonts.caption);
                     ImGui::PushStyleColor(ImGuiCol_Text, t.status_info);
@@ -444,13 +446,13 @@ void render_home_view(LauncherController &ctrl, const ui_design::FontSet &fonts,
                     ImGui::Spacing();
                 }
 
-                if (ui::button("##home_choose_folder", UI_TR("Choose...", "Escolher..."),
+                if (ui::button("##home_choose_folder", UI_TR("Choose source", "Escolher origem"),
                                ui::ButtonVariant::Secondary, !any_busy, ui_design::Icon::Folder)) {
                     ctrl.request_choose_folder();
                 }
                 ui::same_row(ui::button_width(UI_TR("Set up the game", "Preparar o jogo"), true), ui_design::sc(ui_design::SP_2));
                 if (ui::button("##home_setup", UI_TR("Set up the game", "Preparar o jogo"),
-                               ui::ButtonVariant::Primary, !any_busy && !st.setup_source_dir.empty(),
+                               ui::ButtonVariant::Primary, !any_busy && !game.unavailable && !st.setup_source_dir.empty(),
                                ui_design::Icon::Play)) {
                     ctrl.request_setup(slot);
                 }

@@ -495,9 +495,7 @@ void settings_load(void) {
     LOG("[settings] loaded %s\n", SETTINGS_FILE);
 }
 
-void settings_save(void) {
-    FILE *f = fopen(SETTINGS_FILE, "w");
-    if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); return; }
+static bool write_settings(FILE *f) {
     fprintf(f, "# PokeV-Recomp settings (edited from the in-game menu: F1, Esc, or Minus+Plus on a controller)\n");
     fprintf(f, "aspect = %s\n", g_settings.aspect == ASPECT_ORIGINAL ? "original" : "unlocked");
     fprintf(f, "fullscreen = %d\n", g_settings.fullscreen);
@@ -637,7 +635,26 @@ void settings_save(void) {
             g_settings.mods_order, g_settings.mods_off, g_settings.mods_violet_off, g_settings.mods_scarlet_off);
     fprintf(f, "net_enabled = %d\nnet_redirect_host = %s\nnet_ca_file = %s\n",
             g_settings.net_enabled, g_settings.net_redirect_host, g_settings.net_ca_file);
-    fclose(f);
+    bool ok = !ferror(f);
+    return fclose(f) == 0 && ok;
+}
+
+void settings_save(void) {
+    FILE *f = fopen(SETTINGS_FILE, "w");
+    if (!f || !write_settings(f)) LOG("[settings] cannot write %s\n", SETTINGS_FILE);
+}
+
+// A folder switch must not truncate the old settings when the drive fills up during a copy.
+bool settings_save_checked(void) {
+    const char *path = SETTINGS_FILE;
+    char tmp[1200];
+    if ((size_t)snprintf(tmp, sizeof tmp, "%s.%llu.tmp", path, (unsigned long long)SDL_GetTicksNS()) >= sizeof tmp)
+        return false;
+    FILE *f = fopen(tmp, "wx");
+    if (!f) return false;
+    if (write_settings(f) && SDL_RenamePath(tmp, path)) return true;
+    remove(tmp);  // only our exclusively created scratch file
+    return false;
 }
 
 #ifdef _WIN32
