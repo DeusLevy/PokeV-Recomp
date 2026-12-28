@@ -154,6 +154,8 @@ cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$D/"
 cp third_party/fonts/Baloo2/OFL.txt "$D/Baloo2-OFL.txt"
 cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$D/"
 cp third_party/fonts/DejaVu/LICENSE "$D/DejaVu-LICENSE.txt"
+cp third_party/FidelityFX/LICENSE.txt "$D/FidelityFX-LICENSE.txt"
+cp third_party/FidelityFX/SavageWind-LICENSE.txt "$D/"
 cp third_party/fonts/NotoSansSC/NotoSansSC-Medium.otf "$D/"  # (its Chinese text, OFL)
 cp third_party/fonts/NotoSansSC/OFL.txt "$D/NotoSansSC-OFL.txt"
 cp README.md LICENSE recomplauncher.json "$D/"

@@ -211,6 +211,27 @@ $(B)/inc/smaa_hlsl.inc: third_party/smaa/SMAA.hlsl tools/file_to_c_string.py
 $(B)/rt/nvn/smaa_data.o: $(B)/inc/smaa_hlsl.inc
 $(B)/rt/nvn/smaa_data.o: RTFLAGS += -I$(B)/inc -Ithird_party/smaa/Textures
 
+# AMD FSR 3 frame generation (Vulkan, MIT)
+FFX      := third_party/FidelityFX
+FFX_SRC  := $(FFX)/sdk/src/components/frameinterpolation/ffx_frameinterpolation.cpp \
+            $(FFX)/sdk/src/components/opticalflow/ffx_opticalflow.cpp \
+            $(FFX)/sdk/src/backends/vk/ffx_vk.cpp \
+            $(wildcard $(FFX)/sdk/src/shared/*.cpp)
+FFX_OBJ  := $(patsubst $(FFX)/sdk/src/%.cpp,$(B)/ffx/%.o,$(FFX_SRC))
+FFX_INC  := -I$(FFX)/sdk/include -I$(FFX)/sdk/src/components -I$(FFX)/sdk/src/shared -I$(FFX)/sdk/src/backends/shared
+$(B)/ffx/%.o: $(FFX)/sdk/src/%.cpp $(FFX)/ffx_compat.h
+	@mkdir -p $(dir $@)
+	$(CXX) -O2 -g -std=c++17 -w $(FFX_FLAGS) -I$(FFX)/sdk/include/FidelityFX/gpu $(DEPINC) -c $< -o $@
+# FSR 2 exports a different ABI under some of the same names.
+FFX_FLAGS := -include $(FFX)/ffx_compat.h $(FFX_INC) -I$(FFX)/spirv \
+    $(addprefix -D,ffxGetDeviceVK=fgGetDeviceVK ffxGetCommandListVK=fgGetCommandListVK \
+    ffxAssertReport=fgAssertReport ffxAssertSetPrintingCallback=fgAssertSetPrintingCallback)
+$(B)/rt/nvn/vulkan/framegen.o: CXXFLAGS += $(FFX_FLAGS)
+$(B)/rt/nvn/vulkan/framegen.o: $(FFX)/spirv/ffx_shaders_vk.h $(FFX)/ffx_compat.h
+ifneq ($(filter %vulkan/exec.o,$(BACKEND_OBJ)),)
+BACKEND_OBJ += $(FFX_OBJ)
+endif
+
 # AMD FSR 2 (third_party/fsr2, MIT): its API and Vulkan backend, and its GLSL shaders as {name, text} pairs for
 # runtime/nvn/vulkan/fsr2_shaders.cpp (compiled at run time with shaderc: no precompiled permutations)
 FSR2_SHADERS := $(wildcard third_party/fsr2/shaders/*.h third_party/fsr2/shaders/*.glsl)
@@ -364,6 +385,8 @@ dist:
 	cp third_party/fonts/NotoSansSC/OFL.txt "$(DIST)/NotoSansSC-OFL.txt"
 	cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$(DIST)/"  # (last-resort fonts, free license)
 	cp third_party/fonts/DejaVu/LICENSE "$(DIST)/DejaVu-LICENSE.txt"
+	cp third_party/FidelityFX/LICENSE.txt "$(DIST)/FidelityFX-LICENSE.txt"
+	cp third_party/FidelityFX/SavageWind-LICENSE.txt "$(DIST)/"
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
 	cp -R build/helper/rando-gen "$(DIST)/"
 	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/PokeV-Recomp.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \

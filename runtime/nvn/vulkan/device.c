@@ -13,6 +13,7 @@
 #include "../../rt.h"  // (HEAP_MAX: lazy_heap_predicted)
 #include "../../settings.h"
 #include "../../ui/menu.h"
+#include "framegen.h"
 #include "../rqueue.h"
 #include "gpu_trace.h"
 #include "../../session_log.h"
@@ -1771,6 +1772,8 @@ static void hdr_shot_report(const void *px) {
 
 // End rendering into the window image and present it. shot_path: also save the window image as PNG.
 uint64_t renderer_present_count(void);
+static uint64_t fg_delay_ns;  // recorder waits before the second present, never in the game limiter
+static bool fg_intermediate;
 void vk_frame_end(const char *shot_path) {
     if (!cur_frame.ok) return;
     if (ab_on && ENV("LARECOMP_VK_ADDR_TEST") && renderer_present_count() == 600) {  // (test: the report without a fault)
@@ -1820,12 +1823,13 @@ void vk_frame_end(const char *shot_path) {
     // watch runs there too, after it (vk_present_watch); what it finds is acted on here.
     static uint64_t present_id;  // (VK_KHR_present_id: increasing over all swapchains)
     uint64_t lat[4] = {0, 0, 0, seq};  // ("[pc] latency": the game's stamps of this image, and its last submission)
-    if (lat_frame) {
+    if (lat_frame && !fg_intermediate) {
         LatStamp L = lat_ring[(lat_frame - 1) & 63];
         lat[0] = L.poll, lat[1] = L.done, lat[2] = L.go;
         lat_frame = 0;
     }
-    rec_QueuePresentKHR(done_sem[img], g_vk.swapchain, img, g_present_wait ? ++present_id : 0, lat);
+    rec_QueuePresentKHR(done_sem[img], g_vk.swapchain, img, g_present_wait ? ++present_id : 0, lat, fg_intermediate, fg_delay_ns);
+    fg_delay_ns = 0;
     atomic_fetch_add(&g_window_frames, 1);
     ui_watch();
     static bool hw_started;
@@ -2051,6 +2055,9 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
     extern void vk_texdump_process(void);
     vk_texdump_process();
     black_probe(b, t, frame);
+    extern TexBackend *vk_fg_generate(TexBackend *, uint64_t, uint64_t *);
+    uint64_t half_ns = 0;
+    TexBackend *generated = vk_fg_generate(b, frame, &half_ns);
     // the frame's work goes to the GPU now, in a submission of its own: it starts while we wait for the window's image.
     // Its GPU time is counted, and the window image's submission's from after its wait (exec.c gpu_timer_add)
     renderer_submit();
@@ -2124,6 +2131,17 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         memcpy(g_shot_crop, crop, sizeof crop);
         extern float g_picture_rect[4];
         g_picture_rect[0] = (float)vx, g_picture_rect[1] = (float)vy, g_picture_rect[2] = (float)vw, g_picture_rect[3] = (float)vh;
+        if (generated && !g_vk.hdr) {
+            vk_present_draw(cb, generated, (float)vx, (float)vy, (float)vw, (float)vh, pv);
+            extern void menu_repeat_overlay(void *);
+            menu_repeat_overlay(cb);
+            fg_intermediate = true;
+            vk_frame_end(NULL);
+            fg_intermediate = false;
+            if (!vk_frame_begin(black)) goto present_done;  // minimised or closing between the two
+            fg_delay_ns = half_ns;
+            cb = vk_cmd();
+        }
         vk_present_draw(cb, b, (float)vx, (float)vy, (float)vw, (float)vh, pv);
         pp_mark(PP_BLIT);
         static long menu_at = -1;
@@ -2141,6 +2159,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
     } else {
         renderer_submit();
     }
+present_done:
     pp_mark(PP_END);
     pp_frames++;
     extern void vk_prof_frame(uint64_t frame, uint64_t present_ns);
@@ -2415,6 +2434,7 @@ void backend_quit(void) {
     if (!g_vk.dev) return;
     if (trace) LOG("[vk] quit: waiting for the GPU\n");
     vkDeviceWaitIdle(g_vk.dev);
+    fg_destroy();
     if (trace) LOG("[vk] quit: saving the pipeline cache\n");
     vk_pipeline_cache_save();
 }
