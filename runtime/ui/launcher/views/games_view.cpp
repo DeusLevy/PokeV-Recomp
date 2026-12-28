@@ -322,7 +322,14 @@ void render_game_card(LauncherController &ctrl, const ui_design::FontSet &fonts,
             ui::divider(ui_design::SP_3);
 
             const float btn_h = ui_design::sc(36.0f);
-            // Action row 1
+            const float action_gap = ui_design::sc(ui_design::SP_2);
+            const char *files_label = UI_TR("Game Files", "Arquivos do jogo");
+            const char *recompile_label = UI_TR("Recompile", "Recompilar");
+            const float compact_padding = ui_design::sc(16.0f);
+            const float files_width = ui::button_width(files_label, true) - compact_padding;
+            const float recompile_width = ui::button_width(recompile_label, true) - compact_padding;
+            // Keep the two installation actions together when they can fit on their own row.
+
             if (game.readiness == GameReadiness::Ready) {
                 const char *play_label = UI_TR("Play", "Jogar");
                 const float play_width = ui::button_width(play_label, true, ui::ButtonVariant::HeroPlay);
@@ -333,9 +340,9 @@ void render_game_card(LauncherController &ctrl, const ui_design::FontSet &fonts,
                         cb.on_play_slot(slot);
                     }
                 }
-                ui::same_row(ui::button_width(UI_TR("Recompile", "Recompilar"), true), ui_design::sc(ui_design::SP_2));
-                if (ui::button("##gc_recompile", UI_TR("Recompile", "Recompilar"),
-                               ui::ButtonVariant::Secondary, !any_busy, ui_design::Icon::Refresh, 0.0f, btn_h)) {
+                ui::same_row(recompile_width + action_gap + files_width, action_gap);
+                if (ui::button("##gc_recompile", recompile_label, ui::ButtonVariant::Secondary,
+                               !any_busy, ui_design::Icon::Refresh, recompile_width, btn_h)) {
                     ctrl.request_recompile(slot);
                 }
             } else if (game.readiness == GameReadiness::NeedsRebuild ||
@@ -372,10 +379,9 @@ void render_game_card(LauncherController &ctrl, const ui_design::FontSet &fonts,
             }
 
             if (ctrl.has_game_files(slot)) {
-                const char *files_label = UI_TR("Game Files", "Arquivos do jogo");
-                ui::same_row(ui::button_width(files_label, true), ui_design::sc(ui_design::SP_2));
+                ui::same_row(files_width, action_gap);
                 if (ui::button("##gc_change_dir", files_label, ui::ButtonVariant::Secondary, !any_busy,
-                               ui_design::Icon::Folder, 0.0f, btn_h)) {
+                               ui_design::Icon::Folder, files_width, btn_h)) {
                     ctrl.request_choose_game_folder(slot);
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
