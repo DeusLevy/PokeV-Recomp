@@ -24,6 +24,9 @@
 #include "gpu_trace.h"
 #include "layer_gs.h"
 #include "vk_fsr2.h"
+#include "framegen.h"
+#include "fg_timing.h"
+#include "../../ui/menu.h"
 #include "vk_dlaa.h"
 #include "vk_xess.h"
 #include "../renderer.h"
@@ -3775,6 +3778,17 @@ static NvnTexture *fsr2_scol;  // the scene's light: the HDR image drawn with th
 // fsr2_scol, and only compares the pointer - as for fsr2_pic - never reads the texture it names)
 static uint32_t fsr2_scol_w, fsr2_scol_h;
 static uint32_t fsr2_scene_w, fsr2_scene_h;  // (the scene depth's size: mv_note_draw)
+// Keep this independent of fsr2_wanted: game AA must not inherit FSR 2's camera jitter.
+// The render thread publishes the switch to the shadow workers at the boundary between frames.
+static _Atomic bool fg_enabled;
+static bool fg_failed;
+static bool fg_on(void) { return atomic_load_explicit(&fg_enabled, memory_order_relaxed); }
+static struct {
+    FgFrame inputs;
+    TexBackend *picture;
+    uint64_t frame;
+    bool valid;
+} fg_scene;
 static bool fsr2_wanted(void) {  // (F1 > Video > Temporal anti-aliasing; LARECOMP_FSR2=0 / 1 overrides it)
     static int env = -2;
     if (env == -2) env = ENV("LARECOMP_FSR2") ? atoi(ENV("LARECOMP_FSR2")) != 0 : -1;
@@ -8957,7 +8971,7 @@ static void draw_(CmdRec *r, bool indexed) {
         if (st.ubuf[0][5].addr) widescreen_scene_ubo((const float *)(uintptr_t)st.ubuf[0][5].addr, st.ubuf[0][5].size);
     }
     mv_note_draw(pr);
-    if (fsr2_wanted() && fsr2_copy(pr)) return;  // (FSR 2 resolved the frame in place of the game's copy)
+    if ((fsr2_wanted() || fg_on()) && fsr2_copy(pr)) return;  // (FSR 2 resolved the frame in place of the game's copy)
     if (g_debug_frame) debug_draw(pr, r, indexed);
     if (ct_on()) ct_draw(pr, "draw");
     alias_draw_check();
@@ -10546,9 +10560,9 @@ static VkImageView post_view(TexBackend *d) {
 
 // Its images (kept until the size changes): 0 motion vectors (RG16F), 1 reactive mask (R8), 2 FSR 2's output (RGBA8)
 // (3: DLAA's output as sRGB, dlaa_raw_in; 4: its output of the scene's light, fsr2_scene_on; 5-8 pv_resolve's)
+static TexBackend temporal_images[16];  // 9 depth, 10 picture, 11-14 FG display images, 15 debug
 static TexBackend *fsr2_image(int i, VkFormat f, uint32_t w, uint32_t h, VkImageUsageFlags usage) {
-    static TexBackend img[9];
-    TexBackend *d = &img[i];
+    TexBackend *d = &temporal_images[i];
     // (the format too: slot 4's follows the scene's light - B10G11R11 and RGBA16F aren't copy-compatible, and the
     // views and NGX's resource description are made from d->format)
     if (d->image && (d->width != w || d->height != h || d->format != f)) {
@@ -10645,7 +10659,7 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early);
 static bool fsr2_early_on(void) {
     static int on = -1;
     if (on < 0) on = !ENV("LARECOMP_DLAA_EARLY") || atoi(ENV("LARECOMP_DLAA_EARLY")) != 0;
-    return on && g_settings.taa == TAA_DLAA && vk_dlaa_available();
+    return fg_on() || (on && g_settings.taa == TAA_DLAA && vk_dlaa_available());
 }
 // DLAA before the game's post-processing. Resolved at the picture, DLSS got the scene after the game's depth of field
 // and bloom: in a cutscene's close-up the background is blurred and a face glows, both spread over the character's
@@ -10660,7 +10674,7 @@ static bool fsr2_early_on(void) {
 static bool fsr2_scene_on(void) {
     static int on = -1;
     if (on < 0) on = !ENV("LARECOMP_DLAA_SCENE") || atoi(ENV("LARECOMP_DLAA_SCENE")) != 0;
-    return on && g_settings.taa == TAA_DLAA && vk_dlaa_scene_available();  // (not once its HDR feature failed: the picture's resolve)
+    return !fg_on() && on && g_settings.taa == TAA_DLAA && vk_dlaa_scene_available();  // (not once its HDR feature failed: the picture's resolve)
 }
 // The smaller reads of the scene's light. Resolved at the post-processing pass, the bloom's chain before it (a
 // quarter-size copy of the light, then smaller ones, each blurred) still read the jittered light: at a quarter size
@@ -10781,6 +10795,9 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
         return false;
     if (sb->scalable && (sb->ax != sb->sx || sb->ay != sb->sy)) return false;  // (Dynamic: the picture in part of the image)
     uint32_t w = sb->width, h = sb->height;
+    bool temporal = fsr2_wanted();
+    // With the game's AA the first copy only teaches us which picture to capture before the HUD next frame.
+    if (!temporal && !early) { fsr2_pic = src; return false; }
     vk_end_pass();
     TexBackend *mvb = fsr2_image(0, VK_FORMAT_R16G16_SFLOAT, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     TexBackend *rb = fsr2_image(1, VK_FORMAT_R8_UNORM, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
@@ -10817,8 +10834,12 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
     // ---- the motion vectors and the reactive mask
     static VkPipelineLayout layout;
     static VkDescriptorSetLayout dsl;
-    static VkPipeline pipe;
-    if (!pipe) {
+    // Copy depth while the scene is live. The game can reuse its depth target before presentation.
+    TexBackend *depth = fg_on() && early && !hdr ? fsr2_image(9, VK_FORMAT_R32_SFLOAT, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) : NULL;
+    static VkPipeline pipes[2];
+    VkPipeline pipe = pipes[depth != NULL];
+    uint32_t attachments = depth ? 3 : 2;
+    if (!layout) {
         VkDescriptorSetLayoutBinding bd[3] = {
             {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
             {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
@@ -10827,6 +10848,8 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
         VK_CHECK(vkCreateDescriptorSetLayout(g_vk.dev, &li, NULL, &dsl));
         VkPipelineLayoutCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &dsl};
         VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &layout));
+    }
+    if (!pipe) {
         VkPipelineShaderStageCreateInfo stages[2] = {
             {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
              .module = vk_builtin_shader("post.vert"), .pName = "main"},
@@ -10840,15 +10863,15 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
                                                      .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1};
         VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                    .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
-        VkPipelineColorBlendAttachmentState cba[2] = {{.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}};
-        VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 2,
+        VkPipelineColorBlendAttachmentState cba[3] = {{.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}};
+        VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = attachments,
                                                    .pAttachments = cba};
         VkDynamicState dyn[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         uint32_t ndyn = 2;
         fullscreen_vertex_dyn(dyn, &ndyn, 3);
         VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = ndyn, .pDynamicStates = dyn};
-        VkFormat fmts[2] = {VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R8_UNORM};
-        VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 2,
+        VkFormat fmts[3] = {VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R8_UNORM, VK_FORMAT_R32_SFLOAT};
+        VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = attachments,
                                             .pColorAttachmentFormats = fmts};
         VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 2,
@@ -10856,6 +10879,7 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
                                            .pRasterizationState = &rs, .pMultisampleState = &ms, .pDepthStencilState = &ds,
                                            .pColorBlendState = &cbs, .pDynamicState = &dy, .layout = layout};
         VK_CHECK(vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &pipe));
+        pipes[depth != NULL] = pipe;
     }
     // camera cuts (another view: a scene change, a cutscene's cut) start FSR 2's history again
     bool reset = mv_frame[1] + 1 != f || fsr2_ok_frame + 1 != f;
@@ -10888,13 +10912,14 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 2, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bi}};
     rec_UpdateDescriptorSets(3, wr);
-    VkRenderingAttachmentInfo ca[2] = {
+    VkRenderingAttachmentInfo ca[3] = {
         {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = post_view(mvb), .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
          .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .storeOp = VK_ATTACHMENT_STORE_OP_STORE},
         {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = post_view(rb), .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
          .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .storeOp = VK_ATTACHMENT_STORE_OP_STORE}};
+    if (depth) { ca[2] = ca[1]; ca[2].imageView = post_view(depth); }
     VkRenderingInfo rinfo = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {w, h}}, .layerCount = 1,
-                             .colorAttachmentCount = 2, .pColorAttachments = ca};
+                             .colorAttachmentCount = attachments, .pColorAttachments = ca};
     rec_CmdBeginRendering(cb, &rinfo);
     rec_CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     rec_CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, NULL);
@@ -10922,6 +10947,7 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
                       .color_format = cfmt, .depth_format = zb->format, .out_format = ofmt, .hdr = hdr,
                       .w = w, .h = h, .ow = w, .oh = h, .jx = fsr2_jx, .jy = fsr2_jy, .dt_ms = fminf(fmaxf(dt, 1), 100),
                       .near_z = m[14] > 0 ? m[14] : 0.1f, .fov_y = p11 > 0 ? 2 * atanf(1 / p11) : 1.0f, .sharpness = 0, .reset = reset};
+    if (!temporal) goto capture_scene;
     VkCommandBuffer sec = fsr2_cmd();
     bool dlaa = g_settings.taa == TAA_DLAA && vk_dlaa_available();  // (NVIDIA DLAA: the same inputs - dlaa.c)
     bool ok = dlaa ? vk_dlaa_record(g_vk.dev, sec, &fr) : vk_fsr2_record(g_vk.phys, g_vk.dev, sec, &fr);
@@ -10967,9 +10993,161 @@ static bool fsr2_copy_(Prog *pr, NvnTexture *early) {
             (unsigned long long)f, w, h, fsr2_jx, fsr2_jy, reset ? ", reset" : "", (int)sb->format, (int)db->format,
             hdr ? "; the scene's light, before the game's post-processing" : early ? "; resolved before the interface drawn over it" : "");
     if (early && !hdr) fsr2_logged_early = true;
+capture_scene:
+    if (depth && sb->samples <= 1 && (sb->format == VK_FORMAT_R8G8B8A8_SRGB || sb->format == VK_FORMAT_R8G8B8A8_UNORM)) {
+        TexBackend *pic = fsr2_image(10, sb->format, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+        if (pic) {
+            VkImageCopy copy = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                                .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .extent = {w,h,1}};
+            vk_full_barrier(cb);
+            rec_CmdCopyImage(cb, sb->image, VK_IMAGE_LAYOUT_GENERAL, pic->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+            vk_full_barrier(cb);
+            fg_scene.frame = f;
+            fg_scene.picture = pic;
+            fg_scene.valid = true;
+            fg_scene.inputs = (FgFrame){.depth = {depth->image, depth->format, w,h}, .motion = {mvb->image, mvb->format, w,h},
+                                        .motion_scale = {1,1}, .near_ = fr.near_z, .far_ = 10000.f, .fovy = fr.fov_y,
+                                        .frame_id = f, .frame_ms = fr.dt_ms, .reset = reset};
+            // Inverse view-projection times (0,0,1,0) gives the eye in homogeneous coordinates.
+            // The first two rows of the view-projection include the projection scale.
+            FgFrame *in = &fg_scene.inputs;
+            float x = sqrtf(m[0]*m[0] + m[4]*m[4] + m[8]*m[8]);
+            float z = sqrtf(m[3]*m[3] + m[7]*m[7] + m[11]*m[11]);
+            if (x > 0 && p11 > 0 && z > 0 && fabsf(u[11]) > 1e-8f) {
+                for (int i = 0; i < 3; ++i) {
+                    in->cam_pos[i] = u[8+i] / u[11];
+                    in->cam_right[i] = m[4*i] / x;
+                    in->cam_up[i] = m[4*i+1] / p11;
+                    in->cam_fwd[i] = m[4*i+3] / z;
+                }
+            } else fg_scene.valid = false;
+        }
+    }
     fsr2_ok_frame = f;
     if (!hdr) fsr2_pic = src;  // (the scene's light isn't the picture: an unresolved frame's picture is still found)
-    return true;
+    return temporal;
+}
+
+// Only older submissions can reference an old context. Do not submit the primary being built.
+static void fg_wait_previous(void) { vk_wait_seq(submit_seq); }
+
+// Called once per real present, outside the window render pass. Only the output goes to the swapchain.
+// Keep the picture and the final image in the same encoding: the SDK treats differences as HUD.
+TexBackend *vk_fg_generate(TexBackend *b, uint64_t frame, uint64_t *half_ns) {
+    static FgTiming timing;
+    static uint64_t last_dispatch;
+    static int override = -1;
+    if (override < 0) {
+        const char *s = ENV("LARECOMP_FG");
+        override = s ? (!strcmp(s, "fsr3") || atoi(s) == 1) : 2;
+    }
+    bool wanted = (override == 2 ? g_settings.frame_generation : override) && !g_game_is_la &&
+                  g_vkc.api >= VK_API_VERSION_1_3 && g_settings.res_mode != RES_DYNAMIC && !g_vk.hdr && !g_settings.hdr && !fg_failed;
+    bool valid = fg_scene.valid && fg_scene.frame == frame;
+    fg_scene.valid = false;
+    if (fg_on() != wanted) {
+        atomic_store_explicit(&fg_enabled, wanted, memory_order_relaxed);
+        LOG("[fg] FSR 3 2x %s\n", wanted ? "enabled" : "off");
+        if (!wanted) {
+            fg_wait_previous();
+            fg_destroy();
+            last_dispatch = 0;
+            for (int i = 9; i < 16; ++i) {
+                TexBackend *d = &temporal_images[i];
+                if (!d->image) continue;
+                vk_views_forget(d);
+                vk_defer_image(d->image, d->mem);
+                *d = (TexBackend){0};
+            }
+            g_fg_vk = (FgVk){0};
+        }
+    }
+    FgFrame in = fg_scene.inputs;
+    uint32_t w = b->width, h = b->height;
+    if (wanted && frame % 120 == 0 && ENV("LARECOMP_FG_LOG"))
+        LOG("[fg] frame %llu capture %llu valid %d target %ux%u fmt %d, depth %ux%u reset %d\n",
+            (unsigned long long)frame, (unsigned long long)fg_scene.frame, valid, w,h,b->format,in.depth.w,in.depth.h,in.reset);
+    if (!wanted || !valid || menu_is_open() || b->is_movie || w != in.depth.w || h != in.depth.h ||
+        b->samples > 1 || (b->format != VK_FORMAT_R8G8B8A8_UNORM && b->format != VK_FORMAT_R8G8B8A8_SRGB)) {
+        timing = (FgTiming){0};
+        return NULL;
+    }
+    VkFormat fmt = VK_FORMAT_R8G8B8A8_UNORM;
+    TexBackend *hud = fsr2_image(11, fmt, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    TexBackend *color = fsr2_image(12, fmt, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+    TexBackend *out = fsr2_image(13, fmt, w, h, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    if (!hud || !color || !out) {
+        LOG("[fg] image allocation failed, disabling for this session\n");
+        fg_failed = true;
+        return NULL;
+    }
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    VkImageCopy copy = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},
+                        .extent = {w,h,1}};
+    TexBackend *pic = fg_scene.picture;
+    if (pic->format == b->format) {
+        rec_CmdCopyImage(cb, pic->image, VK_IMAGE_LAYOUT_GENERAL, hud->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    } else {
+        // Same conversion as fsr2_copy's final blit, then raw bytes as read by raw_view.
+        TexBackend *target = b->format == fmt ? hud : fsr2_image(14, b->format, w, h,
+                                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        if (!target) return NULL;
+        VkImageBlit bl = {.srcSubresource = copy.srcSubresource, .dstSubresource = copy.dstSubresource,
+                          .srcOffsets = {{0,0,0},{(int)w,(int)h,1}}, .dstOffsets = {{0,0,0},{(int)w,(int)h,1}}};
+        rec_CmdBlitImage(cb, pic->image, VK_IMAGE_LAYOUT_GENERAL, target->image, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
+        if (target != hud) {
+            vk_full_barrier(cb);
+            rec_CmdCopyImage(cb, target->image, VK_IMAGE_LAYOUT_GENERAL, hud->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+        }
+    }
+    rec_CmdCopyImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, color->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    vk_full_barrier(cb);
+    in.hudless = (FgImage){hud->image,fmt,w,h};
+    in.color = (FgImage){color->image,fmt,w,h};
+    in.out = (FgImage){out->image,fmt,w,h};
+    *half_ns = fg_half_interval(&timing, frame, plat_now_ns(), w,h, in.reset);
+    in.reset = !*half_ns;
+    FgConfig cfg = {w,h,w,h,fmt,fmt,true};
+    g_fg_vk = (FgVk){g_vk.phys, g_vk.dev, fg_wait_previous};
+    // The SDK owns this secondary only. The primary and its barriers stay on the recorder.
+    VkCommandBuffer sec = fsr2_cmd();
+    // FidelityFX has four dynamic view slots. Prepare and Dispatch each advance one and destroy
+    // the next slot's views, so finishing Dispatch N can already free Prepare N-1's views.
+    if (last_dispatch > vk_completed_seq()) vk_wait_seq(last_dispatch);
+    bool ok = fg_dispatch(sec, &cfg, &in);
+    VK_CHECK(vkEndCommandBuffer(sec));
+    if (!ok) {
+        LOG("[fg] FidelityFX dispatch failed, disabling for this session\n");
+        fg_failed = true;
+        return NULL;
+    }
+    rec_CmdExecuteCommands(cb, 1, &sec);
+    vk_full_barrier(cb);
+    last_dispatch = vk_pending_seq();
+    // LARECOMP_FG_DUMP=N: retain N-1 without a readback stall (it would itself reset interpolation).
+    static uint64_t dump;
+    static bool checked;
+    static TexBackend *previous;
+    if (!checked) {
+        const char *e = ENV("LARECOMP_FG_DUMP");
+        if (e) dump = strtoull(e, NULL, 10);
+        checked = true;
+    }
+    if (dump && frame + 1 == dump) {
+        previous = fsr2_image(15, fmt, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        if (previous) {
+            rec_CmdCopyImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, previous->image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+            vk_full_barrier(cb);
+        }
+    }
+    if (dump && frame == dump && previous && previous->image && !in.reset) {
+        renderer_save_texture_tex(previous, "build/fg_previous.png");
+        renderer_save_texture_tex(out, "build/fg_generated.png");
+        renderer_save_texture_tex(color, "build/fg_current.png");
+        renderer_save_texture_tex(hud, "build/fg_hudless.png");
+    }
+    return in.reset ? NULL : out;
 }
 
 // A full-screen pipeline of pv_resolve: frag (a built-in shader) reading nimg sampled images (+ a uniform buffer at
@@ -13343,7 +13521,7 @@ static bool sw_walk_risky_(void) {
     // fast travel the map's first ~5 interface draws went into a worker's part and through DLSS with the scene (the
     // interface smeared with the camera's motion, as before the early resolve); the resolve waited for the first one
     // back on the render thread)
-    if (fsr2_wanted() && fsr2_ok_frame != vk_frame_counter() && st.rt.ncolor && st.rt.color[0] && !st.rt.depth) {
+    if ((fsr2_wanted() || fg_on()) && fsr2_ok_frame != vk_frame_counter() && st.rt.ncolor && st.rt.color[0] && !st.rt.depth) {
         NvnTexture *r0 = st.rt.color[0];
         if (r0 == fsr2_pic && (st.color_state[0] & 1) && fsr2_early_on()) return true;
         // (and the scene's light's resolve - fsr2_scene_on: a full-size draw without depth target into another image)
@@ -14419,7 +14597,7 @@ void backend_texture_read(NvnTexture *t, const void *view, const int32_t region[
 // smeared with the history under DLAA (the grass a dark blur where the AO darkens it, 2026-12-05). They are drawn again
 // with this frame's vertices and last frame's constant buffers (time and camera), except the ones rebuilt each frame
 // in another order (the visible instances' list) or that place this frame's textures (the interaction maps)
-// With DLAA only (FSR 2 reads the same motion image but wasn't tried with it); LARECOMP_OBJMV=0: off.
+// With DLAA or frame generation (FSR 2 reads the same motion image); LARECOMP_OBJMV=0: off.
 // LARECOMP_OBJMV_EPS: the depth match (relative, default 1e-4).
 typedef struct {
     Prog *pr;
@@ -14509,7 +14687,7 @@ static bool objmv_on(void) {
         v = !e || atoi(e) != 0;
         atomic_store_explicit(&on, v, memory_order_relaxed);
     }
-    return v != 0 && g_settings.taa == TAA_DLAA && vk_dlaa_available();
+    return v != 0 && (fg_on() || (g_settings.taa == TAA_DLAA && vk_dlaa_available()));
 }
 
 // An entry not drawn in the last 2 frames is taken for a new mesh (without that the table fills up after travelling

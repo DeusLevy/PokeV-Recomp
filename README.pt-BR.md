@@ -130,6 +130,11 @@ aqui. Um `.nup` que já tem a DLC não precisa de mais nada.
 
 **4. Clique em Jogar.** Pressione **F1** a qualquer momento para abrir as configurações.
 
+**Geração de quadros AMD FSR 3 (2x, experimental)** fica em **F1 > Vídeo**, desligada por padrão.
+Com Vulkan 1.3, SDR e resolução fixa, insere um quadro intermediário quando há dados válidos de dois quadros consecutivos.
+O contador mostra os FPS reais e, ao lado de FG, o total enviado para apresentação. O recurso aumenta a latência e o custo de GPU.
+O jogo continua na taxa de simulação selecionada. Abrir o F1 pausa a interpolação.
+
 **Direto no jogo (a partir da v0.28.1).** Para pular a tela inicial, em um atalho ou em outro launcher, abra com `--play scarlet` ou
 `--play violet` (Windows: `PokeV-Recomp.exe --play scarlet`). Só com `--play`, abre o último jogo escolhido na tela inicial.
 
@@ -348,7 +353,7 @@ mantenha o aviso de copyright. Essa licença não cobre os jogos nem os componen
 | `zaprompts` e `zahd`, os auxiliares de ícones de botão e texturas HD, com [ooz](https://github.com/powzix/ooz) ([código](tools/za), [ooz](third_party/ooz)) | GPL v3 ou posterior |
 | [FFmpeg](https://ffmpeg.org) | LGPL |
 | [Intel XeSS](third_party/xess) | [Intel Simplified Software License](third_party/xess/LICENSE.txt) (só binário) |
-| [AMD FSR 2](third_party/fsr2), [Dear ImGui](third_party/imgui), [SMAA](third_party/smaa), [pokopia-coop](third_party/pokopia-coop), [partes do Ryujinx](third_party/ryujinx) | MIT ou similar, em cada pasta |
+| [AMD FSR 2](third_party/fsr2), [FidelityFX FSR 3](third_party/FidelityFX), [Dear ImGui](third_party/imgui), [SMAA](third_party/smaa), [pokopia-coop](third_party/pokopia-coop), [partes do Ryujinx](third_party/ryujinx) | MIT ou similar, em cada pasta |
 | [Fontes](third_party/fonts): Baloo 2, BIZ UDPGothic, Noto Sans SC, DejaVu | SIL OFL 1.1; a DejaVu tem a sua própria |
 
 Os auxiliares GPL são programas separados que a tela inicial executa. O código completo deles está neste repositório. As

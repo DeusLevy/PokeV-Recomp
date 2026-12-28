@@ -128,6 +128,11 @@ that already has the DLC needs nothing else.
 
 **4. Click Play.** Press **F1** at any time for the settings.
 
+**AMD FSR 3 Frame Generation (2x, experimental)** is under **F1 > Video**, off by default.
+With Vulkan 1.3, SDR and fixed resolution, it inserts one intermediate frame when two consecutive frames have valid scene data.
+The overlay shows rendered FPS and the total submitted for presentation next to FG. This adds latency and GPU work.
+Simulation stays at the selected rate. Opening F1 pauses interpolation.
+
 **Straight into a game (from v0.28.1).** To skip the start screen, for a shortcut or another launcher, open it with `--play scarlet` or
 `--play violet` (Windows: `PokeV-Recomp.exe --play scarlet`). With `--play` alone it opens the game last chosen on the start screen.
 
@@ -342,7 +347,7 @@ copyright notice. That license does not cover the games or the components below,
 | `zaprompts` and `zahd`, the button-icon and HD-texture helpers, with [ooz](https://github.com/powzix/ooz) ([source](tools/za), [ooz](third_party/ooz)) | GPL v3 or later |
 | [FFmpeg](https://ffmpeg.org) | LGPL |
 | [Intel XeSS](third_party/xess) | [Intel Simplified Software License](third_party/xess/LICENSE.txt) (binary only) |
-| [AMD FSR 2](third_party/fsr2), [Dear ImGui](third_party/imgui), [SMAA](third_party/smaa), [pokopia-coop](third_party/pokopia-coop), [Ryujinx parts](third_party/ryujinx) | MIT or similar, in each folder |
+| [AMD FSR 2](third_party/fsr2), [FidelityFX FSR 3](third_party/FidelityFX), [Dear ImGui](third_party/imgui), [SMAA](third_party/smaa), [pokopia-coop](third_party/pokopia-coop), [Ryujinx parts](third_party/ryujinx) | MIT or similar, in each folder |
 | [Fonts](third_party/fonts): Baloo 2, BIZ UDPGothic, Noto Sans SC, DejaVu | SIL OFL 1.1; DejaVu has its own |
 
 The GPL helpers are separate programs that the start screen runs. Their complete source is in this repository. The

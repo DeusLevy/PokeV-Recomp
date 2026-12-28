@@ -72,6 +72,14 @@ int main(int argc, char **argv) {
         settings_save();
         return 0;
     }
+    if (argc == 4 && !strcmp(argv[1], "fg-toggle")) {
+        settings_load();
+        assert(g_settings.frame_generation == (atoi(argv[2]) != 0));
+        assert(g_settings.taa == TAA_FSR2);
+        g_settings.frame_generation = atoi(argv[3]) != 0;
+        settings_save();
+        return 0;
+    }
     if (argc == 4 && !strcmp(argv[1], "net-toggle")) {  // Generic networking opt-in persistence: default 0, on/off roundtrip
         settings_load();
         assert(g_settings.net_enabled == (atoi(argv[2]) != 0));

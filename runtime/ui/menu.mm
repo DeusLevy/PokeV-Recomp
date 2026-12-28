@@ -1010,6 +1010,9 @@ static void tab_display(bool in_game) {
     }
 #ifndef RT_METAL
     if (!la) {  // (runtime/nvn/vulkan/exec.c fsr2_copy: applies at once)
+        opt_toggle(TR("AMD FSR 3 Frame Generation (2x)", "Geração de quadros AMD FSR 3 (2x)"), &g_settings.frame_generation, false,
+                   TR("Experimental. Inserts one frame between rendered frames. Adds latency and GPU work. Requires Vulkan 1.3, SDR and fixed resolution. Paused in this menu.",
+                      "Experimental. Insere um quadro entre dois quadros reais. Aumenta a latência e o uso da GPU. Exige Vulkan 1.3, SDR e resolução fixa. Pausa neste menu."));
         int t = g_settings.taa >= TAA_GAME && g_settings.taa <= TAA_DLAA ? g_settings.taa : TAA_GAME;
         const char *taa[] = {TR("Game's", "Do jogo"), "AMD FSR 2", "NVIDIA DLAA"};
         if (opt_choice(TR("Temporal anti-aliasing", "Anti-aliasing temporal"), &t, taa, 3, 0,
@@ -1490,6 +1493,11 @@ static int g_ov_same;  // frames built in a row with g_ov_key
 // (It used to key on its own 60-frame average while the pill drew perfmon's 1-second one: when the key settled on
 // "30" while perfmon still read 29.4 after a loading hitch, the cached "29 FPS" was reused for the rest of the run.)
 // The text is refreshed twice a second (as the old counter was), so the cache is still reused between refreshes.
+#ifndef RT_METAL
+extern "C" unsigned vk_fg_fps(void);
+#else
+static unsigned vk_fg_fps(void) { return 0; }
+#endif
 static void fps_pill_text(const PerfStats &s, char *buf, size_t n) {
     static char shown[64];
     static double at;
@@ -1498,7 +1506,9 @@ static void fps_pill_text(const PerfStats &s, char *buf, size_t n) {
     at = now;
     float cur_fps = s.fps > 0 ? s.fps : ImGui::GetIO().Framerate;
     float cur_ms = s.frame_ms_avg > 0 ? s.frame_ms_avg : (cur_fps > 0 ? 1000.0f / cur_fps : 16.6f);
-    snprintf(shown, sizeof shown, "%.0f FPS  %.1f ms", cur_fps, cur_ms);
+    unsigned presented = vk_fg_fps();
+    if (presented) snprintf(shown, sizeof shown, "%.0f FPS  %u FG  %.1f ms", cur_fps, presented, cur_ms);
+    else snprintf(shown, sizeof shown, "%.0f FPS  %.1f ms", cur_fps, cur_ms);
     snprintf(buf, n, "%s", shown);
 }
 
@@ -2263,7 +2273,14 @@ static void perfmon_draw(const ImVec2 &display, float scale) {
             float cur_fps = s.fps > 0 ? s.fps : ImGui::GetIO().Framerate;
             float cur_ms = s.frame_ms_avg > 0 ? s.frame_ms_avg : (cur_fps > 0 ? 1000.0f / cur_fps : 16.6f);
             perf_label_str("FPS", fps_c);
-            perf_cell_fmt("%.0f", cur_fps);
+            unsigned presented = vk_fg_fps();
+            if (presented) {
+                char rate[48];
+                snprintf(rate, sizeof rate, "%.0f / %u FG", cur_fps, presented);
+                ImGui::TableNextColumn();
+                perf_right_str(rate, false);
+            }
+            else perf_cell_fmt("%.0f", cur_fps);
             perf_cell_fmt(TR("1%% low %.0f", "1%% piores %.0f"), s.low1_fps);
             perf_cell_fmt(TR("0.1%% low %.0f", "0.1%% piores %.0f"), s.low01_fps);
 
@@ -2386,7 +2403,19 @@ static bool render_needed(bool open, bool kbd, bool inv, bool trk, bool trkd, bo
 void menu_render(id<MTLDevice> dev, id<MTLCommandBuffer> cb, id<MTLTexture> target) {
     const double tw = target.width, th = target.height;
 #else
+// Reuse only the last completed overlay between real frames. Never poll events or advance ImGui twice.
+static bool overlay_drawn;
+extern "C" void menu_repeat_overlay(void *cmd) {
+    if (!overlay_drawn || !g_inited || g_open.load()) return;
+    ImGui::SetCurrentContext(g_ctx);
+    ImDrawData *dd = ImGui::GetDrawData();
+    if (!dd || !dd->Valid) return;
+    void *oc = vk_overlay_begin(cmd);
+    ImGui_ImplVulkan_RenderDrawData(dd, (VkCommandBuffer)oc);
+    vk_overlay_end(cmd, oc);
+}
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
+    overlay_drawn = false;
     const double tw = target_w, th = target_h;
 #endif
     bool open = g_open.load();
@@ -2466,6 +2495,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
             ImGui_ImplMetal_RenderDrawData(dd, cb, enc);
             [enc endEncoding];
 #else
+            overlay_drawn = true;
             void *oc = vk_overlay_begin(cmd);  // (as below)
             ImGui_ImplVulkan_RenderDrawData(dd, (VkCommandBuffer)oc);
             vk_overlay_end(cmd, oc);
@@ -2622,6 +2652,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     // 20-30 ms a frame on the Steam Deck): into a secondary command buffer of device.c's, which the recorder executes
     // in cmd in order - after the uploads queued above (overlay icons). Decided right here, where the draw data is
     // final, so an overlay turning on during this function can't miss it. (Recorder off: into cmd directly.)
+    overlay_drawn = !open && !kbd;
     void *oc = vk_overlay_begin(cmd);
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), (VkCommandBuffer)oc);  // inside the window image's rendering
     vk_overlay_end(cmd, oc);
