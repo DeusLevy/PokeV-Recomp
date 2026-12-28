@@ -81,9 +81,9 @@ int main(int argc, char **argv) {
     }
     if (argc == 4 && !strcmp(argv[1], "fg-toggle")) {
         settings_load();
-        assert(g_settings.frame_generation == (atoi(argv[2]) != 0));
+        assert(g_settings.frame_generation == atoi(argv[2]));
         assert(g_settings.taa == TAA_FSR2);
-        g_settings.frame_generation = atoi(argv[3]) != 0;
+        g_settings.frame_generation = atoi(argv[3]);
         settings_save();
         return 0;
     }

@@ -660,7 +660,7 @@ static void create_device(void) {
     // Whether the window really shows the frames presented (present_watch). LARECOMP_NO_PRESENT_WATCH=1: not checked
     bool x_pw = !ENV("LARECOMP_NO_PRESENT_WATCH") && has_ext(ep, ne, VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
                 has_ext(ep, ne, VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
-    vk_dlaa_device_exts(ep, ne, ext, &n_ext, 40);  // (DLAA: what NGX needs; room left for the ones added below)
+    vk_dlaa_device_exts(g_vk.inst, g_vk.phys, ep, ne, ext, &n_ext, 40);  // (DLAA: what NGX needs; room left for the ones added below)
     free(ep);
 
     // features the backend relies on (all present on current desktop drivers)
@@ -832,7 +832,7 @@ static void create_device(void) {
     VkPhysicalDeviceVulkan12Features f12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                                             .timelineSemaphore = VK_TRUE, .shaderInt8 = VK_TRUE, .samplerMirrorClampToEdge = VK_TRUE,
                                             .uniformAndStorageBuffer8BitAccess = VK_TRUE, .storageBuffer8BitAccess = VK_TRUE,
-                                            .scalarBlockLayout = VK_TRUE, .bufferDeviceAddress = g_vk.bda || (vk_dlaa_wanted() && have12.bufferDeviceAddress), .shaderOutputLayer = have12.shaderOutputLayer,
+                                            .scalarBlockLayout = VK_TRUE, .bufferDeviceAddress = g_vk.bda || ((vk_dlaa_wanted() || vk_dlssg_wanted()) && have12.bufferDeviceAddress), .shaderOutputLayer = have12.shaderOutputLayer,
                                             .samplerFilterMinmax = have12.samplerFilterMinmax,
                                             .shaderOutputViewportIndex = have12.shaderOutputViewportIndex, .pNext = v13 ? (void *)&f13 : tail};
     if (!v13) {  // (an older driver may lack some: say which, and ask only for what it has)
@@ -2435,6 +2435,9 @@ void backend_quit(void) {
     if (trace) LOG("[vk] quit: waiting for the GPU\n");
     vkDeviceWaitIdle(g_vk.dev);
     fg_destroy();
+#ifdef _WIN32
+    vk_dlssg_drop();
+#endif
     if (trace) LOG("[vk] quit: saving the pipeline cache\n");
     vk_pipeline_cache_save();
 }

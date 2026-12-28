@@ -61,6 +61,7 @@ bool rando_tab_took_back(void);  // rando_tab.mm: B went back from the Triforce 
 #include "../paths.h"
 extern "C" bool vk_dlaa_wanted(void);  // (runtime/nvn/vulkan/dlaa.c: F1 > Temporal anti-aliasing DLAA)
 extern "C" bool vk_dlaa_available(void);
+extern "C" bool vk_dlssg_available(void);
 }
 
 #define TR(en, pt) UI_TR(en, pt)  // (runtime/settings.h: English, or Portuguese as the start screen's PT | EN)
@@ -1010,9 +1011,13 @@ static void tab_display(bool in_game) {
     }
 #ifndef RT_METAL
     if (!la) {  // (runtime/nvn/vulkan/exec.c fsr2_copy: applies at once)
-        opt_toggle(TR("AMD FSR 3 Frame Generation (2x)", "Geração de quadros AMD FSR 3 (2x)"), &g_settings.frame_generation, false,
+        const char *fg[] = {TR("Off", "Desativado"), "AMD FSR 3 (2x)", "NVIDIA DLSS (2x)"};
+        opt_choice(TR("Frame Generation", "Geração de quadros"), &g_settings.frame_generation, fg, 3, FG_OFF,
                    TR("Experimental. Inserts one frame between rendered frames. Adds latency and GPU work. Requires Vulkan 1.3, SDR and fixed resolution. Paused in this menu.",
                       "Experimental. Insere um quadro entre dois quadros reais. Aumenta a latência e o uso da GPU. Exige Vulkan 1.3, SDR e resolução fixa. Pausa neste menu."));
+        if (g_settings.frame_generation == FG_DLSS && !vk_dlssg_available())
+            ImGui::TextWrapped("%s", TR("DLSS Frame Generation needs a compatible RTX GPU, the NVIDIA model library, and a restart after selecting it.",
+                                       "A geração de quadros DLSS exige uma GPU RTX compatível, a biblioteca de modelo da NVIDIA e reinício após a seleção."));
         int t = g_settings.taa >= TAA_GAME && g_settings.taa <= TAA_DLAA ? g_settings.taa : TAA_GAME;
         const char *taa[] = {TR("Game's", "Do jogo"), "AMD FSR 2", "NVIDIA DLAA"};
         if (opt_choice(TR("Temporal anti-aliasing", "Anti-aliasing temporal"), &t, taa, 3, 0,
@@ -1494,9 +1499,9 @@ static int g_ov_same;  // frames built in a row with g_ov_key
 // "30" while perfmon still read 29.4 after a loading hitch, the cached "29 FPS" was reused for the rest of the run.)
 // The text is refreshed twice a second (as the old counter was), so the cache is still reused between refreshes.
 #ifndef RT_METAL
-extern "C" unsigned vk_fg_fps(void);
+extern "C" unsigned vk_present_fps(unsigned *generated);
 #else
-static unsigned vk_fg_fps(void) { return 0; }
+static unsigned vk_present_fps(unsigned *generated) { *generated = 0; return 0; }
 #endif
 static void fps_pill_text(const PerfStats &s, char *buf, size_t n) {
     static char shown[64];
@@ -1506,8 +1511,9 @@ static void fps_pill_text(const PerfStats &s, char *buf, size_t n) {
     at = now;
     float cur_fps = s.fps > 0 ? s.fps : ImGui::GetIO().Framerate;
     float cur_ms = s.frame_ms_avg > 0 ? s.frame_ms_avg : (cur_fps > 0 ? 1000.0f / cur_fps : 16.6f);
-    unsigned presented = vk_fg_fps();
-    if (presented) snprintf(shown, sizeof shown, "%.0f FPS  %u FG  %.1f ms", cur_fps, presented, cur_ms);
+    unsigned generated;
+    unsigned presented = vk_present_fps(&generated);
+    if (generated) snprintf(shown, sizeof shown, "%u/%.0f FPS  %.1f ms", presented, cur_fps, cur_ms);
     else snprintf(shown, sizeof shown, "%.0f FPS  %.1f ms", cur_fps, cur_ms);
     snprintf(buf, n, "%s", shown);
 }
@@ -2239,8 +2245,11 @@ static void perfmon_draw(const ImVec2 &display, float scale) {
         ImGui::TextDisabled("%s", TR("PokeV-Recomp v0.0.28, game 4.0.0", "PokeV-Recomp v0.0.28, jogo 4.0.0"));
 
         if (ImGui::BeginTable("##perft", 4, ImGuiTableFlags_SizingFixedFit)) {
+            unsigned generated;
+            unsigned presented = vk_present_fps(&generated);
             float w0 = ImGui::CalcTextSize(TR("Frame", "Quadro")).x + 8.0f * scale;
-            float w1 = ImGui::CalcTextSize("888.8 ms").x + 8.0f * scale;
+            const char *value_sample = generated ? "8888/8888" : "888.8 ms";
+            float w1 = ImGui::CalcTextSize(value_sample).x + 8.0f * scale;
             float w2 = ImGui::CalcTextSize(TR("max 8888.8 ms", "máx. 8888.8 ms")).x + 8.0f * scale;
             float w3 = ImGui::CalcTextSize(TR("0.1% low 888", "0.1% piores 888")).x + 8.0f * scale;
             ImGui::TableSetupColumn("##c0", ImGuiTableColumnFlags_WidthFixed, w0);
@@ -2273,14 +2282,14 @@ static void perfmon_draw(const ImVec2 &display, float scale) {
             float cur_fps = s.fps > 0 ? s.fps : ImGui::GetIO().Framerate;
             float cur_ms = s.frame_ms_avg > 0 ? s.frame_ms_avg : (cur_fps > 0 ? 1000.0f / cur_fps : 16.6f);
             perf_label_str("FPS", fps_c);
-            unsigned presented = vk_fg_fps();
-            if (presented) {
-                char rate[48];
-                snprintf(rate, sizeof rate, "%.0f / %u FG", cur_fps, presented);
+            if (generated) {
+                char rate[32];
+                snprintf(rate, sizeof rate, "%u/%.0f", presented, cur_fps);
                 ImGui::TableNextColumn();
                 perf_right_str(rate, false);
+            } else {
+                perf_cell_fmt("%.0f", cur_fps);
             }
-            else perf_cell_fmt("%.0f", cur_fps);
             perf_cell_fmt(TR("1%% low %.0f", "1%% piores %.0f"), s.low1_fps);
             perf_cell_fmt(TR("0.1%% low %.0f", "0.1%% piores %.0f"), s.low01_fps);
 

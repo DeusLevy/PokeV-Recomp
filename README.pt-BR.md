@@ -130,9 +130,13 @@ aqui. Um `.nup` que já tem a DLC não precisa de mais nada.
 
 **4. Clique em Jogar.** Pressione **F1** a qualquer momento para abrir as configurações.
 
-**Geração de quadros AMD FSR 3 (2x, experimental)** fica em **F1 > Vídeo**, desligada por padrão.
+**Geração de quadros (2x, experimental)** fica em **F1 > Vídeo**, desligada por padrão. Escolha AMD FSR 3 ou NVIDIA DLSS.
+A geração de quadros DLSS exige uma GeForce RTX série 40 ou mais recente compatível e um reinício após a seleção.
+Obtenha a biblioteca de modelo no [SDK NVIDIA DLSS](https://github.com/NVIDIA/DLSS/releases).
+No Windows, coloque `nvngx_dlssg.dll` ao lado do executável. No Linux x86-64, coloque a versão de
+`libnvidia-ngx-dlssg.so.*` na pasta de dados do PokeV-Recomp ou aponte `LARECOMP_DLSS_PATH` para a pasta da biblioteca.
 Com Vulkan 1.3, SDR e resolução fixa, insere um quadro intermediário quando há dados válidos de dois quadros consecutivos.
-O contador mostra os FPS reais e, ao lado de FG, o total enviado para apresentação. O recurso aumenta a latência e o custo de GPU.
+Com a geração ativa, o contador mostra FPS apresentados/renderizados, por exemplo `120/60`. O recurso aumenta a latência e o custo de GPU.
 O jogo continua na taxa de simulação selecionada. Abrir o F1 pausa a interpolação.
 
 **Direto no jogo (a partir da v0.28.1).** Para pular a tela inicial, em um atalho ou em outro launcher, abra com `--play scarlet` ou

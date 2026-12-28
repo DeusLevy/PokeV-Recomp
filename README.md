@@ -128,9 +128,13 @@ that already has the DLC needs nothing else.
 
 **4. Click Play.** Press **F1** at any time for the settings.
 
-**AMD FSR 3 Frame Generation (2x, experimental)** is under **F1 > Video**, off by default.
+**Frame Generation (2x, experimental)** is under **F1 > Video**, off by default. Choose AMD FSR 3 or NVIDIA DLSS.
+DLSS Frame Generation requires a supported GeForce RTX 40-series or newer GPU and a restart after selecting it.
+Get the model library from the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/releases).
+On Windows, place `nvngx_dlssg.dll` beside the executable. On Linux x86-64, place the versioned
+`libnvidia-ngx-dlssg.so.*` in the PokeV-Recomp data folder, or set `LARECOMP_DLSS_PATH` to its containing folder.
 With Vulkan 1.3, SDR and fixed resolution, it inserts one intermediate frame when two consecutive frames have valid scene data.
-The overlay shows rendered FPS and the total submitted for presentation next to FG. This adds latency and GPU work.
+While frame generation is active, the overlay shows presented/rendered FPS, for example `120/60`. This adds latency and GPU work.
 Simulation stays at the selected rate. Opening F1 pauses interpolation.
 
 **Straight into a game (from v0.28.1).** To skip the start screen, for a shortcut or another launcher, open it with `--play scarlet` or

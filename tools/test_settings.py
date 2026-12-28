@@ -145,12 +145,12 @@ with tempfile.TemporaryDirectory() as directory:
             count += 1
     ini = directory / 'fg.ini'
     env = dict(os.environ, LARECOMP_SETTINGS=str(ini))
-    for value, before, after in [('', '0', '1'), ('fsr3', '1', '0'), ('1', '1', '0'), ('unknown', '0', '0')]:
+    for value, before, after in [('', '0', '1'), ('fsr3', '1', '0'), ('1', '1', '0'), ('dlss', '2', '1'), ('off', '0', '2'), ('unknown', '0', '0')]:
         ini.write_text('temporal_aa = fsr2\n' + (f'frame_generation = {value}\n' if value else ''))
         subprocess.run([str(exe), 'fg-toggle', before, after], env=env, check=True)
         saved = ini.read_text()
         assert 'temporal_aa = fsr2\n' in saved
-        assert 'frame_generation = ' + ('fsr3' if after == '1' else 'off') + '\n' in saved
+        assert 'frame_generation = ' + ('off', 'fsr3', 'dlss')[int(after)] + '\n' in saved
         count += 1
     # Generic networking toggle persistence: fresh install defaults to net_enabled = 0, toggles 1 -> 0 cleanly,
     # and never persists auth tokens/credentials into larecomp.ini.
